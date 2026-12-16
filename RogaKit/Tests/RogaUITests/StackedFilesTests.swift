@@ -1,6 +1,7 @@
 import AppKit
 import GitCore
 import GitRunner
+import Observation
 import RepositoryEngine
 import TestSupport
 import Testing
@@ -49,6 +50,30 @@ extension DiscardTests {
         // What's staged is done with, so it's folded.
         #expect(files.rows.map(files.isOpen) == [true, false, false, true, false])
         #expect(files.checkOfAll == .partly)
+    }
+
+    /// The views of the rows are used again, so one can be given the file that it
+    /// had when the file went away.
+    @Test func aViewOfAFileThatsGoneHearsWhenItsBack() async throws {
+        let work = try await worktree()
+        let files = work.model.stackedFiles
+        try work.write("changed\n", to: "b.txt")
+        await work.open()
+        await showStack(of: work)
+        let key = StackedFiles.Key(path: "new.txt")
+
+        let heard = Heard()
+        let shown = withObservationTracking { files.row(key) } onChange: { heard.hasChange = true }
+        #expect(shown == nil)
+        try work.write("new\n", to: "new.txt")
+        await work.open()
+        await followed(work)
+        #expect(files.row(key) != nil)
+        #expect(heard.hasChange)
+    }
+
+    private nonisolated final class Heard: @unchecked Sendable {
+        var hasChange = false
     }
 
     @Test func checkingAFileFoldsItWhereItIs() async throws {

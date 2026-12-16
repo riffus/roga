@@ -35,7 +35,6 @@ struct BranchAgentLine: View {
     let repositoryName: String
     @State private var isHovering = false
     @State private var showsDetail = false
-    @Environment(\.branchCardPlacement) private var cardPlacement
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     /// What the line draws, which is a step behind `line` while one line
     /// fades into the next.
@@ -147,7 +146,7 @@ struct BranchAgentLine: View {
             .accessibilityLabel(help)
             .accessibilityHint("Shows what each agent in this worktree is doing")
             // Roga's own card, as the branch's is (decision 139).
-            .cardPopover(isPresented: $showsDetail, placement: cardPlacement) {
+            .cardPopover(isPresented: $showsDetail) {
                 AgentLinePopover(line: line, monitor: monitor, model: model, repositoryName: repositoryName) {
                     showsDetail = false
                 }

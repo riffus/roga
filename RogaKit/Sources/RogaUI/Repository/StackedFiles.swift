@@ -315,7 +315,10 @@ final class StackedFiles {
     }
 
     func row(_ key: Key) -> Row? {
-        indexes[key].flatMap { rows.indices.contains($0) && rows[$0].key == key ? rows[$0] : nil }
+        // Read even when there's no such file, so that a view that asked for
+        // one hears when it's back.
+        let rows = rows
+        return indexes[key].flatMap { rows.indices.contains($0) && rows[$0].key == key ? rows[$0] : nil }
     }
 
     /// Whether a file's diff shows under its row. What's staged is done with, so

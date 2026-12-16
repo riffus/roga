@@ -19,9 +19,6 @@ import SwiftUI
 struct ChangesPanel: View {
     let selection: SelectedChanges
     let composer: CommitComposer
-    /// Whether the message box is under the files. Beside history, the composer
-    /// has it (decision 175).
-    var showsBox = true
     /// Whether the changes can be stashed now, and what stashes them (decision 81).
     var canStash = false
     var stash: () -> Void = {}
@@ -108,18 +105,14 @@ struct ChangesPanel: View {
                         } else {
                             list(changes)
                         }
-                        if showsBox {
-                            CommitBox(composer: composer) { isFocused = true }
-                        }
+                        CommitBox(composer: composer) { isFocused = true }
                     }
                 } else if changes.fileCount == 0 {
                     note("There are no uncommitted changes.")
                 } else {
                     BoxUnderLists {
                         list(changes)
-                        if showsBox {
-                            CommitBox(composer: composer) { isFocused = true }
-                        }
+                        CommitBox(composer: composer) { isFocused = true }
                     }
                     .animation(motion, value: composer.isAmending)
                 }

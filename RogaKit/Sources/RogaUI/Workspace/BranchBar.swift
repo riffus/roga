@@ -25,8 +25,9 @@ import SwiftUI
 /// counts and the buttons stay.
 ///
 /// The row shows while the review is under history. In a window wide enough to
-/// have it beside history, `GraphComposer` has the same parts at the graph's
-/// foot (decision 175).
+/// have it beside history, the title row has the branch, the counts and Fetch
+/// (`TitleRowBranch`), and the strip over the pane has Roga's words
+/// (`PaneStatus`, decision 189).
 struct BranchBar: View {
     let model: RepositoryModel
     let worktree: Worktree

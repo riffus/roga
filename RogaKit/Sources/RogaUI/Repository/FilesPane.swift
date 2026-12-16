@@ -46,6 +46,8 @@ struct FilesPane: View {
         }
         .onChange(of: changes.agentWork) { files.stack.prepareAgain() }
         .onChange(of: changes.focusRequests) { files.takeKeyboard() }
+        // The message takes the keyboard, so it has to be in view.
+        .onChange(of: model.composer.focusRequests) { files.stack.scroll(to: 0) }
         .onAppear { model.selectedFile.stack = files }
         .onDisappear {
             if model.selectedFile.stack === files { model.selectedFile.stack = nil }
@@ -181,15 +183,20 @@ private struct FileStackView: NSViewRepresentable {
     }
 }
 
-/// What's selected in history, over its files: a commit's message, who wrote it
-/// and when, or what a comparison or a stash is of.
+/// What's over the files: the message of the next commit, over uncommitted
+/// changes, and otherwise what's selected in history: a commit's message, who
+/// wrote it and when, or what a comparison or a stash is of.
 private struct SelectionLead: View {
     let model: RepositoryModel
 
     private var commit: SelectedCommit { model.selectedCommit }
 
     var body: some View {
-        if !model.selectedChanges.isSelected {
+        if model.selectedChanges.isSelected {
+            if model.showsMessageBox {
+                framed { MessageCard(model: model) }
+            }
+        } else {
             switch commit.subject {
             case .submodule(let submodule):
                 framed { SubmoduleSummary(submodule: submodule) }
@@ -264,14 +271,20 @@ private struct FilesBar: View {
     @State private var isListShown = false
     @State private var isHoveringList = false
     @State private var moreOpener = RefMenuOpener()
+    @State private var width: CGFloat = 0
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
     @AppStorage(DiffSettings.isSideBySide) private var isSideBySide = false
 
     static let height: CGFloat = 40
     private static let buttonSize: CGFloat = 28
+    /// How wide the row is when Commit says how many files it's for beside the
+    /// message.
+    private static let roomForCommitsWords: CGFloat = 560
 
     private var files: StackedFiles { model.stackedFiles }
     private var find: SelectedFile { model.selectedFile }
+    /// Whether the message has scrolled away, so that the row has it.
+    private var holdsMessage: Bool { files.isBarHeld && model.showsMessageBox }
     private var list: FileListModel { model.fileList }
 
     var body: some View {
@@ -285,7 +298,18 @@ private struct FilesBar: View {
                 findField
             } else {
                 filesButton
-                Spacer(minLength: 0)
+                    .layoutPriority(1)
+                if holdsMessage {
+                    Rectangle()
+                        .fill(Palette.separator)
+                        .frame(width: 1, height: 16)
+                        .padding(.horizontal, 2)
+                        .accessibilityHidden(true)
+                    HeldMessage(composer: model.composer, isShort: width < Self.roomForCommitsWords)
+                        .padding(.trailing, 4)
+                } else {
+                    Spacer(minLength: 0)
+                }
             }
             if let scope = model.fileScope, !find.isFindShown {
                 DiffBlameSwitch(showing: scope.showing) { _ in model.toggleBlame() }
@@ -300,6 +324,7 @@ private struct FilesBar: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
         .accessibilityElement(children: .contain)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: list.isFilterShown) { _, isShown in
             isListShown = isShown
         }
@@ -383,16 +408,8 @@ private struct FilesBar: View {
             .buttonStyle(IconButtonStyle(size: Self.buttonSize, isOn: isSideBySide))
             .help(isSideBySide ? "Show Old and New in One Column" : "Show Old and New Side by Side")
             .accessibilityAddTraits(isSideBySide ? .isSelected : [])
-        let folds = files.rows.contains(where: files.isOpen)
-        Button(folds ? "Fold Every File" : "Open Every File", icon: folds ? .foldAll : .unfoldAll) { files.setAllOpen(!folds) }
-            .help(folds ? "Fold Every File" : "Open Every File")
-        Button(find.isFindShown ? "Close Find" : "Find in Diff", icon: .search, action: find.toggleFind)
-            .buttonStyle(IconButtonStyle(size: Self.buttonSize, isOn: find.isFindShown))
-            .help(find.isFindShown ? "Close Find" : "Find in Diff (\(RepositoryCommands.findShortcut.symbols))")
-        let target = size.maximizeToggled
-        let sizeTitle = size == .maximized ? "Show History" : "Hide History"
-        Button(sizeTitle, icon: size == .maximized ? .unmaximize : .maximize) { size = target }
-            .help(size.shortcut(to: target).map { "\(sizeTitle) (\($0.symbols))" } ?? sizeTitle)
+        // The message takes the room of the rest, which the menu has then.
+        if !holdsMessage || find.isFindShown { otherButtons }
         HoverIcon(size: Self.buttonSize) { Icon.ellipsis.image }
             .overlay { RefMenuArea(entries: [], opensOnClick: true, opener: moreOpener, entriesOnOpen: { entries }) }
             .help("More")
@@ -402,13 +419,36 @@ private struct FilesBar: View {
             .accessibilityAction { moreOpener.open() }
     }
 
+    private var folds: Bool { files.rows.contains(where: files.isOpen) }
+    private var foldTitle: String { folds ? "Fold Every File" : "Open Every File" }
+    private var sizeTitle: String { size == .maximized ? "Show History" : "Hide History" }
+
+    @ViewBuilder private var otherButtons: some View {
+        Button(foldTitle, icon: folds ? .foldAll : .unfoldAll) { files.setAllOpen(!folds) }
+            .help(foldTitle)
+        Button(find.isFindShown ? "Close Find" : "Find in Diff", icon: .search, action: find.toggleFind)
+            .buttonStyle(IconButtonStyle(size: Self.buttonSize, isOn: find.isFindShown))
+            .help(find.isFindShown ? "Close Find" : "Find in Diff (\(RepositoryCommands.findShortcut.symbols))")
+        let target = size.maximizeToggled
+        Button(sizeTitle, icon: size == .maximized ? .unmaximize : .maximize) { size = target }
+            .help(size.shortcut(to: target).map { "\(sizeTitle) (\($0.symbols))" } ?? sizeTitle)
+    }
+
     /// What can be done with every file at once.
     private var entries: [RefMenu.Entry] {
-        let whole = RefMenu.Entry.option("Show whole files", isChecked: layout == .inline) { layout = layout == .inline ? .hunks : .inline }
-        guard model.selectedChanges.isSelected else { return [whole] }
+        var views: [RefMenu.Entry] = [.option("Show whole files", isChecked: layout == .inline) { layout = layout == .inline ? .hunks : .inline }]
+        if holdsMessage, !find.isFindShown {
+            let folds = folds
+            views += [
+                .command(folds ? "Fold every file" : "Open every file") { files.setAllOpen(!folds) },
+                .command("Find in diff", shortcut: RefMenu.Shortcut(RepositoryCommands.findShortcut)) { find.find() },
+                .command(size == .maximized ? "Show history" : "Hide history") { size = size.maximizeToggled },
+            ]
+        }
+        guard model.selectedChanges.isSelected else { return views }
         let changes = model.selectedChanges
         let composer = model.composer
-        var entries: [RefMenu.Entry] = [whole, .divider]
+        var entries: [RefMenu.Entry] = views + [.divider]
         if model.isJJWorkspace {
             entries.append(.command("Squash into parent", isEnabled: composer.canRunJJ) { composer.squashChanges() })
         } else {

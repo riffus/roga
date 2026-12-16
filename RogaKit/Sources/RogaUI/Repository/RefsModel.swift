@@ -134,7 +134,7 @@ final class RefsModel {
 
     /// What opens the card.
     enum CardPlace {
-        /// The branch's name, in the composer or the branch's row.
+        /// The branch's name, in the title row or the branch's row.
         case branch
         /// The button in the row along the top of the window.
         case titleRow

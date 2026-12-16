@@ -37,13 +37,6 @@ struct PanelArrangementTests {
         #expect(PanelArrangement.historyWidth(600, in: 1200, review: blame) == 559)
     }
 
-    @Test func theFilesTakeAShareUntilTheyreDraggedAndLeaveTheDiffItsShortest() {
-        #expect(PanelArrangement.filesHeight(0, in: 800) == 256)
-        #expect(PanelArrangement.filesHeight(400, in: 800) == 400)
-        #expect(PanelArrangement.filesHeight(1, in: 800) == 120)
-        #expect(PanelArrangement.filesHeight(790, in: 800) == 639)
-    }
-
     @Test func panelsBesideHistoryAreNeverMinimized() {
         var size = LowerPanelSize.minimized
         let binding = Binding { size } set: { size = $0 }.withoutMinimized

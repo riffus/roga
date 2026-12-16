@@ -1969,7 +1969,7 @@ final class RepositoryModel {
         }
     }
 
-    /// Whether there are changes to commit or describe, which the composer says
+    /// Whether there are changes to commit or describe, which the strip over the pane says
     /// while something else is selected. A jj workspace has a working copy
     /// even without any, and one that says and changes nothing isn't waiting.
     var hasChangesWaiting: Bool {
@@ -2000,7 +2000,7 @@ final class RepositoryModel {
     }
 
     /// How many files a worktree has changed since its commit, as its row in
-    /// history and the composer say it (decision 184).
+    /// history and the strip over the pane say it (decision 184).
     static func filesTitle(_ count: Int) -> String {
         switch count {
         case 0: "No changes"

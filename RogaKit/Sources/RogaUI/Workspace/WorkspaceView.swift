@@ -563,9 +563,7 @@ public struct WorkspaceView: View {
 
     /// Where the files and the diff go: beside history when the middle of the
     /// window has room. While they're maximized they cover it instead, as they
-    /// do in a narrow window, with the branch's row and the message box where
-    /// they are there, since the composer goes with history (decision 175).
-    /// Blame goes under history too, until there's room for its gutter and the
+    /// do in a narrow window. Blame goes under history too, until there's room for its gutter and the
     /// code beside it.
     private func panelArrangement(of model: RepositoryModel) -> PanelArrangement {
         if case .failed = model.phase { return .under }
@@ -686,11 +684,11 @@ public struct WorkspaceView: View {
                 let showWorktree = self.showWorktree(of: selected, session: session)
                 let arrangement = panelArrangement(of: model)
                 let actions = worktreeActions(in: repository)
-                // The branch's row stays above history while the panels under
-                // it are maximized, as the title row did before it. With them
-                // beside history, the composer has what the row does.
+                // A narrow window has the branch in a row above history, which
+                // stays while the panels under it are maximized. A wide one has
+                // it in the title row, and what happened over the pane.
                 VStack(spacing: 0) {
-                    if arrangement == .under {
+                    if !fitsPanelsBeside {
                         BranchBar(
                             model: model,
                             worktree: worktree,
@@ -703,17 +701,14 @@ public struct WorkspaceView: View {
                         )
                         .id(selected)
                     }
-                    RepositoryView(model: model, arrangement: arrangement, showWorktree: showWorktree, lowerPanelSize: fitsPanelsBeside ? $lowerPanelSize.withoutMinimized : $lowerPanelSize) {
-                        GraphComposer(
-                            model: model,
-                            worktree: worktree,
-                            monitor: agentMonitor,
-                            list: list,
-                            repositoryName: repository.name,
-                            folderName: repository.folderName,
-                            actions: actions,
-                            showWorktree: showWorktree
-                        )
+                    RepositoryView(
+                        model: model,
+                        arrangement: arrangement,
+                        isWide: fitsPanelsBeside,
+                        showWorktree: showWorktree,
+                        lowerPanelSize: fitsPanelsBeside ? $lowerPanelSize.withoutMinimized : $lowerPanelSize
+                    ) {
+                        PaneStatus(model: model, worktree: worktree, monitor: agentMonitor, list: list, folderName: repository.folderName)
                     }
                 }
                 .onChange(of: RowRoom(worktree: selected, arrangement: arrangement), initial: true) {
@@ -777,7 +772,7 @@ public struct WorkspaceView: View {
                 .clipped()
             // History's order is at the end of the branch's row, when there is
             // one.
-            if let model = shownModel, model.phase.isReady, panelArrangement(of: model) == .beside {
+            if let model = shownModel, model.phase.isReady, fitsPanelsBeside {
                 HistoryCommands(model: model)
                     .padding(.leading, 8)
             }
@@ -836,7 +831,8 @@ public struct WorkspaceView: View {
                 list: list,
                 actions: worktreeActions(in: repository),
                 newWorktree: $newWorktree,
-                create: createWorktree
+                create: createWorktree,
+                branch: titleRowBranch
             )
         } else {
             Text(title)
@@ -847,6 +843,21 @@ public struct WorkspaceView: View {
                 // In line with the icon of a repository's name.
                 .padding(.leading, 9)
         }
+    }
+
+    /// The branch after the repository's name, in a window wide enough to have
+    /// no row for it (decision 189).
+    private var titleRowBranch: TitleRowBranch? {
+        guard fitsPanelsBeside, let model = shownModel, let selected = window?.selection, let (repository, worktree) = shown, let worktree,
+              case .open(let session) = repository.state else { return nil }
+        return TitleRowBranch(
+            model: model,
+            worktree: worktree,
+            repositoryName: repository.name,
+            folderName: repository.folderName,
+            actions: worktreeActions(in: repository),
+            showWorktree: showWorktree(of: selected, session: session)
+        )
     }
 
     /// What the rows of a repository's worktrees do, which is what the rows of

@@ -10,10 +10,11 @@ import SwiftUI
 /// starts with how much is uncommitted, which opens what can be done with all
 /// of it, then whether the commit is a new one or amends, then Describe and
 /// the shield for signing, and ends in Commit, whose chevron has Commit and
-/// Push. It's the card in the composer beside history (decision 175), and
-/// otherwise the foot of the panel under the files (decision 30), where the
-/// line over it is its only edge. There it fills the fifth of the panel it's
-/// given, and grows past that as it fills.
+/// Push. It's the card over the files beside history (decision 189), where the
+/// row under it has how much is uncommitted, and otherwise the foot of the
+/// panel under the files (decision 30), where the line over it is its only
+/// edge. There it fills the fifth of the panel it's given, and grows past that
+/// as it fills.
 ///
 /// Whatever's running shows where it was started, with Stop in that button's
 /// place. While an agent writes (decision 41), Describe turns into Stop and the
@@ -23,10 +24,10 @@ import SwiftUI
 /// own fix beside it, so that the row stays put.
 struct CommitBox: View {
     @Bindable var composer: CommitComposer
-    /// Whether it's the composer's card, which floats over the graph and draws
-    /// the box's edge, its background and the light around it (decision 175),
-    /// rather than the foot of the panel, under the files.
-    var isFloating = false
+    /// Whether it's on a card over the files, which draws the box's edge and the
+    /// light around it (decision 189), rather than the foot of the panel under
+    /// them.
+    var isCard = false
     /// Gives the keyboard back to the list of files.
     let leave: () -> Void
     /// The room the text needs.
@@ -88,7 +89,7 @@ struct CommitBox: View {
         }
         .background(Palette.surface)
         .overlay(alignment: .top) {
-            if !isFloating {
+            if !isCard {
                 Rectangle()
                     .fill(Palette.separator)
                     .frame(height: 1)
@@ -97,7 +98,7 @@ struct CommitBox: View {
         // The light goes along the box's edge while an agent writes in it
         // (decision 68), which is the line over it.
         .overlay {
-            if generator.isWriting, !isFloating {
+            if generator.isWriting, !isCard {
                 AgentOutline(shape: .topLine, showsLine: false, isWorking: true)
             }
         }
@@ -240,7 +241,8 @@ struct CommitBox: View {
     /// room (`BoxRowFit`), and in the narrowest panels Commit goes onto a line
     /// of its own.
     private var row: some View {
-        let count = composer.changeCount
+        // The row under the card says it.
+        let count = isCard ? nil : composer.changeCount
         let fit = rowFit(count)
         return Group {
             if fit.isStacked {
@@ -603,7 +605,7 @@ struct CommitBoxStopWriting: View {
 
 /// What Commit turns into while hooks or signing take a while: a spinner and
 /// Stop, which stops the commit as it would a hook that's hung.
-private struct CommitBoxStopCommitting: View {
+struct CommitBoxStopCommitting: View {
     let stop: () -> Void
 
     static let width: CGFloat = 78
