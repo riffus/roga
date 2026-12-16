@@ -481,18 +481,21 @@ private struct ChangedFilesCard: View {
         let rows = sections.flatMap(\.rows)
         let height = CGFloat(rows.count) * FileRows.rowHeight + CGFloat(sections.count { $0.title != nil }) * Self.headingHeight + 12
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                FileFilterField(list: list) {} selectFirstFile: {
+            HStack(spacing: 8) {
+                FileFilterField(list: list, isAtopCard: true) {} selectFirstFile: {
                     if let first = rows.firstFile?.file, let section = sections.first(where: { $0.rows.firstFile != nil }) { go(to: first, in: section) }
                 } close: {
                     close()
                 }
                 layoutButton
             }
-            .padding(8)
+            .padding(.leading, 13)
+            .padding(.trailing, 8)
+            .frame(height: RefsCard.fieldHeight)
             Rectangle()
-                .fill(Palette.separator)
+                .fill(CardPopoverMetrics.divider)
                 .frame(height: 1)
+                .accessibilityHidden(true)
             if rows.isEmpty {
                 NoMatchingFiles(filter: list.filter)
             } else {

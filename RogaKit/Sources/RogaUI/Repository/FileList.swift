@@ -33,9 +33,10 @@ struct FileListCommands: View {
 }
 
 /// The field for filtering a panel's files, which takes the place of the
-/// panel's title while it's open.
+/// panel's title while it's open, or goes at the top of the card with the files.
 struct FileFilterField: View {
     @Bindable var list: FileListModel
+    var isAtopCard = false
     /// Moves the keyboard to the rows, and down from the selected one.
     let moveDown: () -> Void
     /// Moves the keyboard to the rows, and selects the first.
@@ -50,6 +51,7 @@ struct FileFilterField: View {
             wantsFocus: $list.wantsFilterFocus,
             moveDown: moveDown,
             submit: { _ in selectFirstFile() },
+            isAtopCard: isAtopCard,
             close: close
         )
     }

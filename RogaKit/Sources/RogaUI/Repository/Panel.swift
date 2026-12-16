@@ -569,6 +569,7 @@ struct HoverIcon<Icon: View>: View {
 /// The box that opens beside a panel's search button, which looks pressed while
 /// it's open and closes it when pressed again. It's as tall and as round as the
 /// buttons beside it. Its own button clears what's typed, and Escape closes it.
+/// The card with the changed files has the same field without the box.
 struct PanelSearchField: View {
     let prompt: String
     let label: String
@@ -580,11 +581,20 @@ struct PanelSearchField: View {
     var moveDown: (() -> Void)?
     /// What Return does, if anything, and whether Shift was held.
     var submit: ((_ isBackwards: Bool) -> Void)?
+    /// Whether it's the top of a card, where it looks like the refs card's field:
+    /// a magnifying glass and no box, with the card's own line under it.
+    var isAtopCard = false
     let close: () -> Void
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: isAtopCard ? 8 : 5) {
+            if isAtopCard {
+                Icon.search.image
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -615,18 +625,19 @@ struct PanelSearchField: View {
                     isFocused = true
                 }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.icon)
+                .buttonStyle(.icon(size: isAtopCard ? 24 : 32))
                 .help("Clear")
             }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, text.isEmpty ? 8 : 0)
+        .padding(.leading, isAtopCard ? 0 : 8)
+        .padding(.trailing, isAtopCard || !text.isEmpty ? 0 : 8)
         .frame(height: 32)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Palette.separator)
-                .allowsHitTesting(false)
+        .background {
+            if !isAtopCard {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Palette.surface)
+                    .strokeBorder(Palette.separator)
+            }
         }
         .onChange(of: wantsFocus, initial: true) {
             guard wantsFocus else { return }

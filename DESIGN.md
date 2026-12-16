@@ -410,7 +410,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Inputs / Fields
 
-- **Style:** Settings fields and dropdowns share one box, 28 points tall with an 8-point radius, filled with Dialog Card gray and no border. Under the pointer the fill moves a step toward the text color, darker in light mode and lighter in dark mode. The panel search field is 32 points tall, white, with a one-point separator border.
+- **Style:** Settings fields and dropdowns share one box, 28 points tall with an 8-point radius, filled with Dialog Card gray and no border. Under the pointer the fill moves a step toward the text color, darker in light mode and lighter in dark mode. The panel search field is 32 points tall, white, with a one-point separator border. At the top of a card, as in the refs card and the list of changed files, a search field has no box: it's a 44-point row with a 14-point magnifying glass, the text, and the card's line under it.
 - **Focus:** a one-point line in the system accent color two points outside the box, with a faint glow of four rings fading from 22% to 3% opacity.
 - **Dropdown list:** a separate floating panel with a 12-point radius and a one-point border, 28-point rows with a 7-point highlight, a check in the accent color, and at most 420 points tall. It opens on the press, as menus do (decision 111).
 - **Switch and slider:** a 34-by-20 capsule switch with a 16-point knob, filled with ink when on and the line gray when off. The slider's track is 4 points tall with an 18-point knob.
