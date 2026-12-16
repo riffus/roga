@@ -693,7 +693,9 @@ struct RepositoryModelTests {
         await settled(model)
         #expect(!model.hasWorkingTreeRow)
         #expect(model.statusFailure == nil)
-        #expect(model.selectedRow == nil)
+        let head = try #require(model.history?.refs.head)
+        #expect(model.selectedCommit.id == head)
+        #expect(model.selectedRow.flatMap { model.commit(atRow: $0) } == head)
     }
 
     /// A bare repository has no files, so there's nothing to list and no row,
@@ -708,7 +710,7 @@ struct RepositoryModelTests {
         #expect(model.statusFailure == nil)
     }
 
-    @Test func nothingIsSelectedOnceTheSelectedChangesAreGone() async throws {
+    @Test func theCommitIsSelectedOnceTheSelectedChangesAreGone() async throws {
         let (model, repository) = try await modelOfACopy()
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
@@ -719,9 +721,11 @@ struct RepositoryModelTests {
         await becomeActive(model)
         await settled(model)
         #expect(!model.hasWorkingTreeRow)
-        #expect(model.selectedRow == nil)
+        let head = try #require(model.history?.refs.head)
+        #expect(model.selectedCommit.id == head)
+        #expect(model.selectedRow.flatMap { model.commit(atRow: $0) } == head)
         #expect(!model.selectedChanges.isSelected)
-        #expect(model.selectedFile.file == nil)
+        #expect(model.selectedFile.file?.path != "new.txt")
     }
 
     @Test func aFileWithBothKindsOfChangesHasTwoRowsToSelect() async throws {

@@ -75,8 +75,7 @@ struct GenerateButton<Choices: View>: View {
             Button(action: generate) {
                 Text(title.words)
                     .lineLimit(1)
-                    .padding(.leading, BoxRow.padding)
-                    .padding(.trailing, isCompact ? BoxRow.padding : Self.wordGap)
+                    .padding(.horizontal, BoxRow.wordPadding)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -93,8 +92,7 @@ struct GenerateButton<Choices: View>: View {
                     isChoosing.toggle()
                 } label: {
                     agentMark
-                        .padding(.leading, Self.agentGap)
-                        .padding(.trailing, BoxRow.padding)
+                        .padding(.horizontal, BoxRow.markPadding)
                         .frame(maxHeight: .infinity)
                         // Darker than the rest of the button, since nothing else
                         // says that a click here does something of its own.
@@ -139,10 +137,6 @@ struct GenerateButton<Choices: View>: View {
             BoxRow.chevron
         }
     }
-
-    /// The room on either side of the thin line before the agent's icon.
-    private static var wordGap: CGFloat { 5 }
-    private static var agentGap: CGFloat { 7 }
 }
 
 extension GenerateButton {
@@ -164,9 +158,9 @@ extension GenerateButton {
     /// alone, the thin line and the agent's icon or the chevron, with the room
     /// around them.
     static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describesAll: Bool = false, describes: Bool = false) -> CGFloat {
-        let words = BoxRow.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes).words)
-        if isCompact { return 2 * BoxRow.padding + words }
-        return 2 * BoxRow.padding + words + wordGap + 1 + agentGap + (agent.icon == nil ? BoxRow.chevronSize : BoxRow.iconSize)
+        let words = 2 * BoxRow.wordPadding + BoxRow.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes).words)
+        if isCompact { return words }
+        return words + 1 + 2 * BoxRow.markPadding + (agent.icon == nil ? BoxRow.chevronSize : BoxRow.iconSize)
     }
 
     /// What the main button's tooltip says: why it can't run when there's

@@ -102,6 +102,29 @@ struct DiscardTests {
 
     // MARK: One file
 
+    /// With nothing left to show, the commit the worktree is on is selected,
+    /// and the changes again once they're back.
+    @Test func discardingTheOnlyChangeSelectsTheCommit() async throws {
+        let work = try await worktree()
+        try work.write("changed\n", to: "b.txt")
+        await work.open()
+        let head = try #require(work.model.history?.refs.head)
+        #expect(work.changes.isSelected)
+
+        work.changes.discardSelectedFile()
+        await work.settled()
+        #expect(!work.changes.isSelected)
+        #expect(work.model.selectedCommit.id == head)
+        // It's in the row that the changes were in.
+        #expect(work.model.selectedRows == [0])
+
+        work.changes.undoDiscard()
+        await work.settled()
+        #expect(work.changes.isSelected)
+        #expect(work.model.selectedCommit.id == nil)
+        #expect(work.model.selectedRows == [0])
+    }
+
     @Test func aFileGoesWithoutAskingAndUndoBringsItBack() async throws {
         let work = try await worktree()
         try work.write("changed\n", to: "b.txt")

@@ -109,6 +109,26 @@ struct FileScopeTests {
         #expect(dashed == [[true], [true, true], [true, false], [false]])
     }
 
+    /// The file's own changes can go while others stay.
+    @Test func selectsTheNewestVersionOnceTheFilesChangesAreGone() async throws {
+        let (repository, commits) = try await makeRepository()
+        try write("changed\n", to: "Auth/View.swift", in: repository)
+        try write("changed\n", to: "other.txt", in: repository)
+        let model = try await loadedModel(repository)
+        model.show(uncommittedFiles: 2)
+        let scope = try await show("Auth/View.swift", .diff, in: model)
+        model.selectRow(0)
+        #expect(model.selectedChanges.isSelected)
+
+        try await runGit("restore", "Auth/View.swift", in: repository)
+        model.show(uncommittedFiles: 1)
+        for _ in 0..<400 where scope.hasUncommittedChanges { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(!scope.hasUncommittedChanges)
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == commits[0])
+        #expect(model.selectedRows == [0])
+    }
+
     @Test func keepsTheSelectedCommitWhenItChangedTheFile() async throws {
         let (repository, commits) = try await makeRepository()
         let model = try await loadedModel(repository)

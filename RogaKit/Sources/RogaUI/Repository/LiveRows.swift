@@ -232,7 +232,7 @@ extension RepositoryModel {
             if let row = workingTreeRow {
                 moveSelection(to: [row])
             } else {
-                selectRow(nil)
+                selectInPlaceOfChanges()
             }
         } else if !selectedRows.isEmpty, rowOffset != offset {
             moveSelection(to: IndexSet(selectedRows.map { $0 + rowOffset - offset }))

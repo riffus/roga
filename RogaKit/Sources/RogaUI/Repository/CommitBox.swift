@@ -397,13 +397,11 @@ struct CommitButton: View {
 
     private static let height = BoxRow.toolHeight
     private static let cornerRadius = BoxRow.cornerRadius
-    private static let padding: CGFloat = 11
-    private static let chevronPadding: CGFloat = 7
 
     /// How wide it is with those words: the words and their padding, and the
     /// thin line and the chevron with its own.
     static func width(title: String, hasMenu: Bool) -> CGFloat {
-        RowWords.width(title, size: BoxRow.fontSize) + 2 * padding + (hasMenu ? 1 + BoxRow.chevronSize + 2 * chevronPadding : 0)
+        RowWords.width(title, size: BoxRow.fontSize) + 2 * BoxRow.wordPadding + (hasMenu ? 1 + BoxRow.chevronSize + 2 * BoxRow.markPadding : 0)
     }
 
     var body: some View {
@@ -415,7 +413,7 @@ struct CommitButton: View {
             } label: {
                 Text(isShort ? action.shortTitle : action.title)
                     .lineLimit(1)
-                    .padding(.horizontal, Self.padding)
+                    .padding(.horizontal, BoxRow.wordPadding)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -431,7 +429,7 @@ struct CommitButton: View {
                 } label: {
                     BoxRow.icon(.dropdown, size: BoxRow.chevronSize, weight: .semibold)
                         .foregroundStyle(action.isEnabled ? Color.white : (canChoose ? Color.primary : Color.secondary))
-                        .padding(.horizontal, Self.chevronPadding)
+                        .padding(.horizontal, BoxRow.markPadding)
                         .frame(height: Self.height)
                         // On gray, the pointer over it fills it the way it
                         // fills any button, which the orange doesn't need.

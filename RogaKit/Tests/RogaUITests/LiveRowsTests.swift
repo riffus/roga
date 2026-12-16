@@ -354,6 +354,45 @@ struct LiveRowsTests {
         #expect(model.selectedChanges.isSelected)
     }
 
+    /// Committing in a terminal takes the files away before or after history
+    /// has the commit, and the new commit is selected either way.
+    @Test(arguments: [true, false]) func committingElsewhereSelectsTheNewCommit(filesGoFirst: Bool) async throws {
+        let (model, worktrees) = try await makeModel(branches: ["one"])
+        try Data("new\n".utf8).write(to: URL(filePath: worktrees[0].path + "/new.txt"))
+        model.show(liveWorktrees: worktrees)
+        model.show(uncommittedFiles: 1)
+        model.selectWorkingTreeRow()
+        await model.selectedChanges.loading?.value
+        let old = try #require(model.history?.refs.head)
+        let git = try await TestGit.make()
+        _ = try await git.run(GitCommand("add", "new.txt", in: worktrees[0].path))
+        _ = try await git.run(GitCommand(
+            "-c", "user.name=Ana", "-c", "user.email=ana@example.com", "commit", "--quiet", "--message=New", in: worktrees[0].path
+        ))
+
+        if filesGoFirst {
+            model.show(uncommittedFiles: 0)
+            #expect(model.selectedCommit.id == old)
+        }
+        model.reload()
+        await model.load()
+        if !filesGoFirst {
+            #expect(model.selectedChanges.isSelected)
+            model.show(uncommittedFiles: 0)
+        }
+        let new = try #require(model.history?.refs.head)
+        #expect(new != old)
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == new)
+        #expect(model.selectedRows == [0])
+
+        // What's selected afterward stays as later commits come.
+        model.selectRow(1)
+        model.reload()
+        await model.load()
+        #expect(model.selectedCommit.id == old)
+    }
+
     // MARK: Going from one worktree to another
 
     /// The model of another worktree, which takes the history on screen.
@@ -371,7 +410,11 @@ struct LiveRowsTests {
 
     @Test func theGraphStaysStillAsAWorktreeOpens() async throws {
         var (first, worktrees) = try await makeModel(branches: ["one", "two"], detached: true)
-        for index in worktrees.indices where index != 1 { worktrees[index].facts.uncommittedFiles = index + 1 }
+        // Real ones, since git is asked about them as soon as they're selected.
+        for index in worktrees.indices where index != 1 {
+            worktrees[index].facts.uncommittedFiles = index + 1
+            for file in 0...index { try Data("new\n".utf8).write(to: URL(filePath: worktrees[index].path + "/new\(file).txt")) }
+        }
         first.show(liveWorktrees: worktrees)
         first.show(uncommittedFiles: 1)
         first.selectWorkingTreeRow()
@@ -392,6 +435,8 @@ struct LiveRowsTests {
         #expect((0..<second.rowOffset).map { second.rowContent($0).subject } == (0..<first.rowOffset).map { first.rowContent($0).subject })
         let version = second.history?.refs
         await second.load()
+        // What git says about the files changes nothing either.
+        await second.selectedChanges.loading?.value
         #expect(second.history?.refs == version)
         #expect(second.history?.refs == (try await second.session.refs(in: last.path)))
         #expect(graph(second) == before)

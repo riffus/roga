@@ -15,6 +15,11 @@ enum BoxRow {
     static let fontSize: CGFloat = 12.5
     /// The room at either end of a button, inside its fill.
     static let padding: CGFloat = 8
+    /// The room on either side of the words in Describe and Commit, the two
+    /// buttons that a thin line cuts in two, and on either side of the mark
+    /// after that line.
+    static let wordPadding: CGFloat = 11
+    static let markPadding: CGFloat = 7
     /// Between the words, the icon and the chevron in one button.
     static let gap: CGFloat = 6
     /// Between two buttons.

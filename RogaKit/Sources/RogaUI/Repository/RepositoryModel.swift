@@ -443,6 +443,9 @@ final class RepositoryModel {
     /// worktree for the first time. Selecting a row before then, or taking
     /// another worktree's history, which selects one, leaves it at that.
     @ObservationIgnored private var selectsOnOpening = true
+    /// The commit that was selected because the uncommitted changes went, until
+    /// history has been checked for a newer one.
+    @ObservationIgnored private var headInPlaceOfChanges: ObjectID?
     /// The check that Roga becoming active started, which a newer one replaces.
     @ObservationIgnored private(set) var check: Task<Void, Never>?
     /// What changed on disk that the next look reads.
@@ -827,6 +830,29 @@ final class RepositoryModel {
         } else if let head = history?.refs.head {
             select(commit: head)
         }
+    }
+
+    /// Selects the commit `HEAD` is on, or in a file's history its newest
+    /// version, once the uncommitted changes that were selected are gone, as
+    /// after discarding them or a commit in a terminal (decision 177).
+    func selectInPlaceOfChanges() {
+        if fileScope != nil {
+            selectRow(rowCount > 0 ? 0 : nil)
+        } else if let head = history?.refs.head {
+            headInPlaceOfChanges = head
+            select(commit: head)
+        }
+        if selectedChanges.isSelected { selectRow(nil) }
+    }
+
+    /// Goes on to the commit `HEAD` is on now, when what took the uncommitted
+    /// changes away was a commit that history hadn't read yet.
+    private func followHead(in history: History) {
+        guard let old = headInPlaceOfChanges else { return }
+        if history.isComplete { headInPlaceOfChanges = nil }
+        guard selectedCommit.id == old, let head = history.refs.head, head != old else { return }
+        headInPlaceOfChanges = nil
+        select(commit: head)
     }
 
     /// Fetches, if it's been long enough, because Roga became active (decision
@@ -1341,7 +1367,10 @@ final class RepositoryModel {
         // jj can change what history shows without moving a ref git has, as
         // describing the working copy does (decision 142).
         let jjRan = history.jj != nil && session.jjOperationHeads() != history.jj?.operationHeads
-        guard refs != history.refs || jjRan else { return }
+        guard refs != history.refs || jjRan else {
+            headInPlaceOfChanges = nil
+            return
+        }
         reload()
         if keepsLooking { reloadForALook = reloads }
     }
@@ -1464,6 +1493,7 @@ final class RepositoryModel {
                 self.history = history
                 showRows(of: history)
                 findSelectedRows(in: history)
+                followHead(in: history)
                 phase = .ready
                 isComplete = history.isComplete
             }
@@ -1525,6 +1555,7 @@ final class RepositoryModel {
         showRows(of: history)
         phase = .ready
         selectsOnOpening = false
+        headInPlaceOfChanges = nil
         if let row = workingTreeRow {
             selectRow(row)
         } else if let head = history.refs.head {
@@ -1607,7 +1638,10 @@ final class RepositoryModel {
     /// Selects a row, or none.
     func selectRow(_ row: Int?) {
         let rows = row.map { IndexSet(integer: $0) } ?? IndexSet()
-        guard rows != selectedRows || !panelsFollowRows else { return }
+        // Once the row for uncommitted changes has gone, the first commit is in
+        // its place, and the panels don't show that yet.
+        let showsItsChanges = selectedChanges.isSelected == (row != nil && row == workingTreeRow)
+        guard rows != selectedRows || !panelsFollowRows || !showsItsChanges else { return }
         selectedRows = rows
         leaveSeveralCommits()
         defer { showSelectedVersion() }
