@@ -326,7 +326,7 @@ struct CommitAbout: View {
         } else {
             CollapsibleSubject(subject: info.subject, isCollapsed: $collapsesBody)
             if !collapsesBody {
-                Text(info.body)
+                Text(info.flowingBody)
                     .textSelection(.enabled)
             }
         }

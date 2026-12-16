@@ -181,11 +181,6 @@ struct FileScopeTests {
         #expect(FileBlame.agent(in: "Claude fixed it") == nil)
     }
 
-    @Test func joinsTheLinesOfAMessagesParagraphs() {
-        let body = "Settings' text fields had a line around them,\nand a popup was words.\n\n- One item\n- Another\n\nThe end."
-        #expect(BlamePopover.unwrapped(body) == "Settings' text fields had a line around them, and a popup was words.\n\n- One item\n- Another\n\nThe end.")
-    }
-
     @Test func quotesAPathTheShellWouldSplit() {
         #expect(FileScope.quoted("Sources/Auth/View.swift") == "Sources/Auth/View.swift")
         #expect(FileScope.quoted("My Files/it's.txt") == "'My Files/it'\\''s.txt'")

@@ -357,8 +357,8 @@ struct BlamePopover: View {
                 Text(info?.subject ?? commit?.summary ?? block.subject)
                     .font(.system(size: 13, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                if let body = info?.body, !body.isEmpty {
-                    Text(Self.unwrapped(body))
+                if let body = info?.flowingBody, !body.isEmpty {
+                    Text(body)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .lineLimit(8)
@@ -418,27 +418,6 @@ struct BlamePopover: View {
             guard let id = commit?.id else { return }
             info = (try? await session.commits([id]))?.first ?? nil
         }
-    }
-
-    /// A message's body with the lines of each paragraph joined, since git
-    /// messages are wrapped for a terminal and the popover is narrower. A line
-    /// that starts a list item, or is indented, stays on its own.
-    static func unwrapped(_ body: String) -> String {
-        var result = ""
-        var previousWasBlank = true
-        for line in body.split(separator: "\n", omittingEmptySubsequences: false) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty {
-                if !previousWasBlank { result += "\n\n" }
-                previousWasBlank = true
-                continue
-            }
-            let startsItem = trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.first?.isNumber == true || line.first == " " || line.first == "\t"
-            if !previousWasBlank { result += startsItem ? "\n" : " " }
-            result += startsItem ? String(line) : trimmed
-            previousWasBlank = false
-        }
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func row(_ title: String, @ViewBuilder value: () -> some View) -> some View {
