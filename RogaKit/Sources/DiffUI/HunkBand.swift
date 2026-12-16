@@ -129,6 +129,9 @@ final class HunkHeaders: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let paragraph = metrics.paragraph.mutableCopy() as! NSMutableParagraphStyle
         paragraph.lineBreakMode = .byTruncatingTail
+        // Otherwise its letters move closer together when its hunk's buttons leave
+        // it less room, before the end is cut off.
+        paragraph.allowsDefaultTighteningForTruncation = false
         DiffStyle.gapBackground.setFill()
         for header in headers {
             if let fill = header.fill, fill.intersects(dirtyRect) { fill.fill(using: .sourceOver) }
