@@ -173,6 +173,36 @@ struct HistoryLoaderTests {
         ])
     }
 
+    /// A commit isn't pushed while no remote's branch leads to it, whichever
+    /// local branch or tag does.
+    @Test func findsTheCommitsThatArentPushed() async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"))
+        let tree = try await runGit("rev-parse", "HEAD^{tree}", in: repository)
+        func unpushed() async throws -> Set<String> {
+            let history = try #require(try await loadHistory(try await openSession(repository)).last)
+            #expect(history.unpushedLines.isEmpty == history.unpushed.isEmpty)
+            return Set(history.unpushed.map { history.graph.id(at: $0).hex })
+        }
+        for ref in try await runGit("for-each-ref", "--format=%(refname)", "refs/remotes", in: repository).split(separator: "\n") {
+            try await runGit("update-ref", "-d", String(ref), in: repository)
+        }
+        // With no remote's branch, there's nowhere a commit could be missing from.
+        #expect(try await unpushed().isEmpty)
+
+        try await runGit("update-ref", "refs/remotes/origin/main", "main~1", in: repository)
+        let mine = try await runGit("commit-tree", "-p", "main~1", "-m", "Mine", tree, in: repository)
+        let tagged = try await runGit("commit-tree", "-p", mine, "-m", "Tagged", tree, in: repository)
+        try await runGit("branch", "mine", mine, in: repository)
+        try await runGit("tag", "tagged", tagged, in: repository)
+        let expected = try await runGit("rev-list", "--branches", "--tags", "--not", "--remotes", in: repository)
+        #expect(Set([mine, tagged, Fixture.Basic.main]).isSubset(of: try await unpushed()))
+        #expect(try await unpushed() == Set(expected.split(separator: "\n").map(String.init)))
+
+        // Another remote having them is enough.
+        try await runGit("update-ref", "refs/remotes/fork/mine", tagged, in: repository)
+        #expect(try await unpushed().isDisjoint(with: [mine, tagged]))
+    }
+
     @Test func leavesOutTagsThatLeadToTrees() async throws {
         let repository = try await copyRepository(try await Fixture.repository("basic"))
         try await runGit("commit-graph", "write", "--reachable", in: repository)

@@ -268,6 +268,7 @@ struct LiveRowsTests {
         #expect(model.topRows == [.worktree(worktrees[detached].path)])
         let row = model.rowContent(0)
         #expect(row.dot == .small)
+        #expect(row.lanes?.lines.contains(where: \.isDashed) == false)
         #expect(row.badges.isEmpty)
         // The smaller dot says that nothing's uncommitted, so the row starts
         // with what the agent does (decision 188).

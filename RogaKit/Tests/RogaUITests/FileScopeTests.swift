@@ -99,6 +99,16 @@ struct FileScopeTests {
         #expect(model.rowContent(3).lanes?.lines.count == 1)
     }
 
+    @Test func dashesTheLineDownFromVersionsThatArentPushed() async throws {
+        let (repository, commits) = try await makeRepository()
+        try await runGit("update-ref", "refs/remotes/origin/main", commits[2].hex, in: repository)
+        let model = try await loadedModel(repository)
+        _ = try await show("Auth/View.swift", .diff, in: model)
+        // The two newest aren't pushed, and the line from them ends at the third.
+        let dashed = (0..<4).map { row in (model.rowContent(row).lanes?.lines ?? []).map(\.isDashed) }
+        #expect(dashed == [[true], [true, true], [true, false], [false]])
+    }
+
     @Test func keepsTheSelectedCommitWhenItChangedTheFile() async throws {
         let (repository, commits) = try await makeRepository()
         let model = try await loadedModel(repository)

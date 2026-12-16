@@ -372,7 +372,7 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 
 Corners are continuous, the Mac's squircle curve, on every rounded shape Roga draws. The radius grows with the size of the thing it rounds: 3 points for a changed word in a diff, 5 for a history badge, 6 for file and refs rows and hunk buttons, 7 for a history selection, outlined and Commit buttons and an agent's outline, 8 for 32-point icon buttons, sidebar rows, fields and dropdowns, 9 for dialog buttons and menu highlights, 10 for segment strips, picker cards and Setup's buttons, and 12 for cards, notices and the dropdown list. A switch and a slider's track are capsules, and knobs, the finished dot and radio buttons are circles.
 
-Lines are one point wide by default, in Separator Gray. A picked card has a two-point ink line (1.5 points on the choice sheets), a destructive outline is one point in Removed Rose, and a mark badge in history has a dashed edge. The graph draws lines 1.5 points wide with round caps, dots with a 4-point radius, and a 6-point ring around the commit `HEAD` is on.
+Lines are one point wide by default, in Separator Gray. A picked card has a two-point ink line (1.5 points on the choice sheets), a destructive outline is one point in Removed Rose, and a mark badge in history has a dashed edge. The graph draws lines 1.5 points wide with round caps, dashed four times a row for what isn't pushed (decision 190), dots with a 4-point radius, and a 6-point ring around the commit `HEAD` is on.
 
 Icons come from Lucide, drawn with strokes on a 24-point grid and turned into custom symbols (decision 24), with Roga's own icons drawn to match. An icon's font size is its width divided by 1.128, so that it fills the frame it's given.
 

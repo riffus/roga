@@ -167,6 +167,33 @@ struct WorkingTreeLinesTests {
         }
     }
 
+    /// The first and the third worktree have changes, and the second doesn't.
+    @Test func dashesTheLinesOfSomeWorktrees() throws {
+        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
+        let (layout, graph) = try layout(parents, tips: [2, 4, 6])
+        let heads = [4, 2, 6].map { graph.position(of: id($0)) }
+        let plain = WorkingTreeLines(layout: layout, heads: heads)
+        let dashed = WorkingTreeLines(layout: layout, heads: heads, dashed: [0, 2])
+        for (worktree, head) in heads.enumerated() {
+            let isDashed = worktree != 1
+            let column = dashed.topRows[worktree].column
+            #expect(dashed.topRows[worktree].lines.filter { $0.top == .commit }.map(\.isDashed) == [isDashed])
+            let headRow = try #require(layout.row(of: head!))
+            for row in 0...headRow {
+                let added = dashed.adding(to: layout.row(row), at: row).lines.dropFirst(layout.row(row).lines.count)
+                #expect(added.filter { $0.top == .column(column) }.map(\.isDashed) == [isDashed])
+            }
+        }
+        // The lines are where they'd be anyway.
+        func undashed(_ row: LaneLayout.Row) -> LaneLayout.Row {
+            var row = row
+            for index in row.lines.indices { row.lines[index].isDashed = false }
+            return row
+        }
+        #expect(dashed.topRows.map(undashed) == plain.topRows)
+        #expect((0..<layout.count).allSatisfy { undashed(dashed.adding(to: layout.row($0), at: $0)) == plain.adding(to: layout.row($0), at: $0) })
+    }
+
     @Test func worktreesOnOneCommitHaveALineEach() throws {
         let (layout, graph) = try layout(chain(5), tips: [4])
         let heads = Array(repeating: graph.position(of: id(4)), count: 3)

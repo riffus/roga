@@ -2252,6 +2252,47 @@ struct BranchModelTests {
         #expect(fadedRows(model) == (try await rows(["From someone else"], in: model, clones: clones)))
     }
 
+    func rowsWithDashedLines(_ model: RepositoryModel) -> [Int] {
+        (0..<model.rowCount).filter { model.rowContent($0).lanes?.lines.contains(where: \.isDashed) == true }
+    }
+
+    @Test func dashesTheLinesOfCommitsUntilTheyrePushed() async throws {
+        let clones = try await clones()
+        let model = model(clones, fetches: false)
+        await model.appear()
+        #expect(rowsWithDashedLines(model).isEmpty)
+
+        try await commit("First of mine", in: clones.work)
+        try await commit("Second of mine", in: clones.work)
+        model.refsChanged()
+        await model.check?.value
+        await model.load()
+        // Down to the commit the remote has, whose own line isn't dashed.
+        #expect(rowsWithDashedLines(model) == [0, 1, 2])
+        #expect(model.rowContent(2).lanes?.lines.filter(\.isDashed).map(\.bottom) == [.commit])
+
+        model.branch.push()
+        await model.branch.running?.value
+        await model.check?.value
+        await model.load()
+        #expect(model.branch.status?.ahead == 0)
+        #expect(rowsWithDashedLines(model).isEmpty)
+    }
+
+    @Test func dashesTheLineOfUncommittedChanges() async throws {
+        let clones = try await clones()
+        let model = model(clones, fetches: false)
+        await model.appear()
+        try "changed".write(toFile: clones.work + "/README.md", atomically: true, encoding: .utf8)
+        model.refsChanged()
+        await model.check?.value
+        #expect(model.hasWorkingTreeRow)
+        // Down to the commit it's on, which the remote has.
+        let head = try #require(model.history.flatMap { history in history.rows.firstIndex { $0 == history.head } }) + 1
+        #expect(rowsWithDashedLines(model) == Array(0...head))
+        #expect(model.rowContent(head).lanes?.lines.filter(\.isDashed).map(\.bottom) == [.commit])
+    }
+
     @Test func fadesNothingThatIsntMissing() async throws {
         let clones = try await clones()
         // Up to date.

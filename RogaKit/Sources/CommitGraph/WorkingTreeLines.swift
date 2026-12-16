@@ -37,9 +37,11 @@ public struct WorkingTreeLines: Sendable {
     ///     row down, or nil for one with no commit yet, whose row has no line.
     ///     One can be below the rows laid out so far, and then only its line's
     ///     start is known.
+    ///   - dashed: The worktrees whose lines are dashed, as indices into `heads`,
+    ///     because they have changes that aren't committed.
     ///   - plainRows: How many rows without a worktree come between the
     ///     worktrees' rows and the first commit.
-    public init(layout: LaneLayout, heads: [LaneLayout.Position?], plainRows: Int = 0) {
+    public init(layout: LaneLayout, heads: [LaneLayout.Position?], dashed: Set<Int> = [], plainRows: Int = 0) {
         let top = heads.count + plainRows
         var columns = ColumnsInUse(layout: layout, top: top)
         topRows = Array(repeating: Row(column: 0, lines: []), count: top)
@@ -59,32 +61,33 @@ public struct WorkingTreeLines: Sendable {
         }
 
         for worktree in heads.indices {
+            let isDashed = dashed.contains(worktree)
             if let headRow = headRows[worktree], headRow <= LaneLayout.longestLine {
                 let crossed = worktree..<top + headRow
                 let column = ownColumns[worktree] ?? columns.takeFirst(in: crossed)
                 let color = column % LaneLayout.colors
-                start(worktree, in: column, color: color)
+                start(worktree, in: column, color: color, isDashed: isDashed)
                 for row in crossed.dropFirst() {
-                    add(Line(top: .column(column), bottom: .column(column), color: color), to: row)
+                    add(Line(top: .column(column), bottom: .column(column), color: color, isDashed: isDashed), to: row)
                 }
-                add(Line(top: .column(column), bottom: .commit, color: color), to: crossed.upperBound)
+                add(Line(top: .column(column), bottom: .commit, color: color, isDashed: isDashed), to: crossed.upperBound)
             } else if heads[worktree] != nil {
                 // The line goes on too far to draw. Both its ends are one
                 // line, so they share a color.
                 let last = min(worktree + LaneLayout.cutLength, top + layout.count - 1)
                 let column = columns.takeFirst(in: worktree..<last + 1)
                 let color = column % LaneLayout.colors
-                start(worktree, in: column, color: color, isCut: last == worktree)
+                start(worktree, in: column, color: color, isCut: last == worktree, isDashed: isDashed)
                 for row in worktree...last where row > worktree {
-                    add(Line(top: .column(column), bottom: row == last ? .cut(column) : .column(column), color: color), to: row)
+                    add(Line(top: .column(column), bottom: row == last ? .cut(column) : .column(column), color: color, isDashed: isDashed), to: row)
                 }
                 guard let headRow = headRows[worktree] else { continue }
                 let end = top + headRow - LaneLayout.cutLength..<top + headRow
                 let endColumn = columns.takeFirst(in: end)
                 for row in end {
-                    add(Line(top: row == end.lowerBound ? .cut(endColumn) : .column(endColumn), bottom: .column(endColumn), color: color), to: row)
+                    add(Line(top: row == end.lowerBound ? .cut(endColumn) : .column(endColumn), bottom: .column(endColumn), color: color, isDashed: isDashed), to: row)
                 }
-                add(Line(top: .column(endColumn), bottom: .commit, color: color), to: end.upperBound)
+                add(Line(top: .column(endColumn), bottom: .commit, color: color, isDashed: isDashed), to: end.upperBound)
             } else {
                 let column = columns.takeFirst(in: worktree..<worktree + 1)
                 topRows[worktree].column = column
@@ -94,10 +97,10 @@ public struct WorkingTreeLines: Sendable {
     }
 
     /// Starts a worktree's line at its dot.
-    private mutating func start(_ worktree: Int, in column: Int, color: Int, isCut: Bool = false) {
+    private mutating func start(_ worktree: Int, in column: Int, color: Int, isCut: Bool = false, isDashed: Bool) {
         topRows[worktree].column = column
         topRows[worktree].color = color
-        topRows[worktree].lines.append(Line(top: .commit, bottom: isCut ? .cut(column) : .column(column), color: color))
+        topRows[worktree].lines.append(Line(top: .commit, bottom: isCut ? .cut(column) : .column(column), color: color, isDashed: isDashed))
     }
 
     /// Adds part of a line to a row, counting from the first worktree's.

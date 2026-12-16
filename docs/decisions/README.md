@@ -197,3 +197,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [187](0187-count-only-the-agents-that-need-someone-in-the-title-row.md) | Count only the agents that need someone in the title row | The branch put after the repository's name in a wide window by [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) |
 | [188](0188-a-worktree-with-no-changes-shows-only-a-busy-agent.md) | A worktree with no changes shows only a busy agent | Accepted |
 | [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) | Show every changed file in one scroll under the message | Accepted |
+| [190](0190-dash-the-graph-down-from-what-isnt-pushed.md) | Dash the graph down from what isn't pushed | Accepted |

@@ -31,6 +31,12 @@ enum LaneRenderer {
     /// How far an arrow's tip stops short of the middle of the row, so that it
     /// doesn't touch a line running along the middle and seem to join it.
     private static let arrowClearance: CGFloat = 3
+    /// How many dashes a dashed line has in each row, so that they come as evenly
+    /// across the rows' edges as within a row.
+    private static let dashesPerRow: CGFloat = 4
+    /// How much of a dash and the gap after it the dash takes, without its round
+    /// ends.
+    private static let dashShare: CGFloat = 0.36
     /// How far across a line between the dot and another column the curve's
     /// control point sits. This keeps the line nearly flat at first, so that it
     /// crosses the columns between at a right angle and turns late, however far
@@ -99,10 +105,7 @@ enum LaneRenderer {
         let mark = isDiamond ? diamond(around: dot) : NSBezierPath(ovalIn: circle)
 
         func drawLine(_ line: LaneLayout.Line) {
-            let path = NSBezierPath()
-            path.lineWidth = lineWidth
-            path.lineCapStyle = .round
-            path.lineJoinStyle = .round
+            let path = linePath()
             let start: NSPoint = switch line.top {
             case .column(let column): NSPoint(x: center(column), y: 0)
             case .commit: isHollow ? NSPoint(x: dot.x, y: dot.y + dotRadius) : dot
@@ -131,19 +134,23 @@ enum LaneRenderer {
                 let turn = (start.y + end.y) / 2
                 path.curve(to: end, controlPoint1: NSPoint(x: start.x, y: turn), controlPoint2: NSPoint(x: end.x, y: turn))
             }
-            // A cut line ends in an arrow pointing the way it goes on.
+            if line.isDashed { dash(path, of: line, height: height) }
+            // A cut line ends in an arrow pointing the way it goes on. It's never
+            // dashed, so that it stays an arrow.
+            let arrow = line.isDashed ? linePath() : path
             if case .cut = line.bottom {
-                path.move(to: NSPoint(x: end.x - arrowSize, y: end.y - arrowSize))
-                path.line(to: end)
-                path.line(to: NSPoint(x: end.x + arrowSize, y: end.y - arrowSize))
+                arrow.move(to: NSPoint(x: end.x - arrowSize, y: end.y - arrowSize))
+                arrow.line(to: end)
+                arrow.line(to: NSPoint(x: end.x + arrowSize, y: end.y - arrowSize))
             }
             if case .cut = line.top {
-                path.move(to: NSPoint(x: start.x - arrowSize, y: start.y + arrowSize))
-                path.line(to: start)
-                path.line(to: NSPoint(x: start.x + arrowSize, y: start.y + arrowSize))
+                arrow.move(to: NSPoint(x: start.x - arrowSize, y: start.y + arrowSize))
+                arrow.line(to: start)
+                arrow.line(to: NSPoint(x: start.x + arrowSize, y: start.y + arrowSize))
             }
             color(line.color).setStroke()
             path.stroke()
+            if line.isDashed { arrow.stroke() }
         }
 
         /// Draws some of the lines. Only the lines are clipped to the graph,
@@ -228,6 +235,53 @@ enum LaneRenderer {
         if isCurrent {
             stroke(ring, color: ringColor)
         }
+    }
+
+    private static func linePath() -> NSBezierPath {
+        let path = NSBezierPath()
+        path.lineWidth = lineWidth
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        return path
+    }
+
+    /// Dashes a line, with the middle of a dash on each edge of the row it
+    /// crosses, where the next row's part of it goes on with the other half.
+    private static func dash(_ path: NSBezierPath, of line: LaneLayout.Line, height: CGFloat) {
+        var period = height / dashesPerRow
+        let length = length(of: path)
+        guard length > 0 else { return }
+        var phase: CGFloat = 0
+        switch (line.top, line.bottom) {
+        case (.column, .column):
+            // A line that moves over is longer than the row is tall, so its
+            // dashes are stretched to come out even.
+            period = length / (length / period).rounded()
+        case (_, .column):
+            // Measured up from the row's bottom edge.
+            phase = period - length.truncatingRemainder(dividingBy: period)
+        default:
+            break
+        }
+        let dash = period * dashShare
+        path.setLineDash([dash, period - dash], count: 2, phase: phase + dash / 2)
+    }
+
+    private static func length(of path: NSBezierPath) -> CGFloat {
+        let flat = path.flattened
+        var length: CGFloat = 0
+        var last = NSPoint.zero
+        for index in 0..<flat.elementCount {
+            var point = NSPoint.zero
+            switch flat.element(at: index, associatedPoints: &point) {
+            case .moveTo: last = point
+            case .lineTo:
+                length += hypot(point.x - last.x, point.y - last.y)
+                last = point
+            default: break
+            }
+        }
+        return length
     }
 
     /// A square on its corner, as `jj log`'s ◆.
