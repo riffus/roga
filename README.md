@@ -15,7 +15,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/public/shots/window-dark.webp">
-  <img src="site/public/shots/window-light.webp" alt="The Roga window: repositories and their agents in a sidebar, a tab for each worktree, a commit graph in the middle, branches on the right, and a commit's diff underneath.">
+  <img src="site/public/shots/window-light.webp" alt="The Roga window: repositories and their agents in a sidebar, a commit graph in the middle with a row for each busy worktree, and the commit message on the right with every changed file and its diff under it.">
 </picture>
 
 Other Git clients were built for people clicking through Git. Today you're more likely to be watching agents work in parallel worktrees and reviewing what they did. Roga is a Mac app built for that. It's written in Swift, it's free, and all of the code is here.
@@ -33,7 +33,7 @@ Other Git clients were built for people clicking through Git. Today you're more 
 
 Roga also works in repositories that [jj](https://github.com/jj-vcs/jj) shares with Git, so you can follow agents in jj workspaces the same way you follow them in Git worktrees. The support is new and still experimental, so expect rough edges, and please [open an issue](https://github.com/tmarkovski/roga/issues) when something looks wrong.
 
-In a jj workspace, the window uses jj's words: changes and their change IDs, bookmarks, the working copy and its description. Every edit there runs jj rather than Git. You can describe, commit, squash, split or discard the working copy, start a new change or edit one from history, rebase onto the trunk or onto another change, abandon a change, make, move, push and delete bookmarks, and make and delete workspaces. A conflict shows in the change where it starts, and you can resolve it there by hand or with an agent. Most edits can be undone from the branch row, and the Operation Log, a button on that row, can revert any operation.
+In a jj workspace, the window uses jj's words: changes and their change IDs, bookmarks, the working copy and its description. Every edit there runs jj rather than Git. You can describe, commit, squash, split or discard the working copy, start a new change or edit one from history, rebase onto the trunk or onto another change, abandon a change, make, move, push and delete bookmarks, and make and delete workspaces. A conflict shows in the change where it starts, and you can resolve it there by hand or with an agent. Roga offers Undo after most edits, and the Operation Log, in the View menu, can revert any operation.
 
 It needs jj 0.48 or later, and the repository has to be colocated, which is jj's default, because Roga still reads history, diffs and files through Git.
 
