@@ -51,39 +51,48 @@ struct CommitBoxRowTests {
         // Commit's count goes first of what shows every time, since the
         // message's place says it.
         #expect(steps[2] == BoxRowFit(isUndoIcon: true, isCommitShort: true))
+        // The agent's icon goes last, since it's the only button a step takes
+        // away.
+        #expect(steps.dropLast().allSatisfy { !$0.isGenerateShort })
+        #expect(steps.last?.isGenerateShort == true)
         #expect(steps.allSatisfy { !$0.isStacked })
     }
 
-    /// With Commit on a line of its own, the tools have all of theirs.
-    @Test func commitTakesALineOfItsOwnLast() {
+    /// With Describe and Commit on a line of their own, each line says as much
+    /// as it has room for, whatever the other one gave up.
+    @Test func describeAndCommitTakeALineOfTheirOwnLast() {
         func fit(_ room: CGFloat) -> BoxRowFit {
-            BoxRowFit.widest(in: room, tools: { [$0.isCountShort ? 60 : 120, $0.isGenerateIcon ? 40 : 90] }, commit: { $0.isCommitShort ? 90 : 140 })
+            BoxRowFit.widest(in: room, leading: { [$0.isCountShort ? 60 : 120, $0.isKindIcon ? 30 : 80] }, trailing: { [$0.isGenerateShort ? 60 : 90, $0.isCommitShort ? 90 : 140] })
         }
-        #expect(!fit(60 + 40 + 90 + 9).isStacked)
-        #expect(fit(60 + 40 + 90 + 8) == BoxRowFit(isUndoIcon: true, isCommitShort: false, isCountPlain: true, isKindShort: true, isGenerateIcon: true, isStacked: true))
-        #expect(fit(130) == BoxRowFit(isUndoIcon: true, isCommitShort: true, isCountPlain: true, isKindShort: true, isGenerateIcon: true, isCountShort: true, isStacked: true))
+        let shortest: CGFloat = (60 + 3 + 30) + 6 + (60 + 6 + 90)
+        #expect(fit(shortest) == BoxRowFit.widestFirst.last)
+        #expect(fit(shortest - 1) == BoxRowFit(isStacked: true))
+        // Commit's count goes, and the agent's icon still fits beside it.
+        #expect(fit(200) == BoxRowFit(isUndoIcon: true, isCommitShort: true, isCountPlain: true, isKindShort: true, isCountShort: true, isStacked: true))
+        #expect(fit(160).isGenerateShort && fit(160).isCommitShort && fit(160).isCountShort && !fit(160).isKindIcon)
     }
 
     /// In any width from the narrowest panel up, what the row chooses fits.
     @Test func whatItChoosesFits() {
         let count = ChangeCount(files: 12, added: 1204, removed: 356)
-        func tools(_ fit: BoxRowFit) -> [CGFloat] {
-            [
-                ChangeCountMenu.width(count, fit: fit), CommitKindMenu.width(.new, fit: fit),
-                GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: fit.isGenerateIcon), CommitSigningButton.width(nil),
-            ]
+        func leading(_ fit: BoxRowFit) -> [CGFloat] {
+            [ChangeCountMenu.width(count, fit: fit), CommitKindMenu.width(.new, fit: fit), CommitSigningButton.width(nil)]
         }
-        func commit(_ fit: BoxRowFit) -> CGFloat {
-            CommitButton.width(title: fit.isCommitShort ? "Commit All" : "Stage All and Commit", hasMenu: true)
+        func trailing(_ fit: BoxRowFit) -> [CGFloat] {
+            [
+                GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: fit.isGenerateShort, describesAll: true),
+                CommitButton.width(title: fit.isCommitShort ? "Commit All" : "Stage All and Commit", hasMenu: true),
+            ]
         }
         var last: Int?
         for room in stride(from: CGFloat(700), through: 220, by: -1) {
-            let fit = BoxRowFit.widest(in: room, tools: tools, commit: commit)
-            let leading = tools(fit).reduce(0, +) + 3 * BoxRow.spacing
+            let fit = BoxRowFit.widest(in: room, leading: leading, trailing: trailing)
+            let start = leading(fit).reduce(0, +) + 2 * BoxRow.spacing
+            let end = trailing(fit).reduce(0, +) + BoxRow.gap
             if fit.isStacked {
-                #expect(max(leading, commit(fit)) <= room)
+                #expect(max(start, end) <= room)
             } else {
-                #expect(leading + commit(fit) < room)
+                #expect(start + end < room)
             }
             // It only ever gives up more as the room shrinks.
             if let step = BoxRowFit.widestFirst.firstIndex(of: fit) {
@@ -93,10 +102,12 @@ struct CommitBoxRowTests {
         }
         // With history as wide as it gets by itself, 500 points, every button
         // but Commit says all it can, or nearly.
-        let usual = BoxRowFit.widest(in: 500 - 24 - 13, tools: { fit in
-            [ChangeCountMenu.width(ChangeCount(files: 3, added: 31, removed: 6), fit: fit)] + tools(fit).dropFirst()
-        }, commit: { CommitButton.width(title: $0.isCommitShort ? "Commit" : "Commit 2 Files", hasMenu: true) })
-        #expect(!usual.isKindShort && !usual.isGenerateIcon && !usual.isCountShort)
+        let usual = BoxRowFit.widest(in: 500 - 24 - 13, leading: { fit in
+            [ChangeCountMenu.width(ChangeCount(files: 3, added: 31, removed: 6), fit: fit)] + leading(fit).dropFirst()
+        }, trailing: { fit in
+            [GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: fit.isGenerateShort), CommitButton.width(title: fit.isCommitShort ? "Commit" : "Commit 2 Files", hasMenu: true)]
+        })
+        #expect(!usual.isKindShort && !usual.isGenerateShort && !usual.isCountShort)
     }
 
     // MARK: Widths
@@ -118,10 +129,13 @@ struct CommitBoxRowTests {
                 check(width(CommitKindMenu(kind: kind, composer: composer, fit: fit)), CommitKindMenu.width(kind, fit: fit), "\(kind)")
             }
         }
-        for rewrites in [false, true] {
-            for isCompact in [false, true] {
-                let button = GenerateButton(agent: .claude, rewrites: rewrites, isCompact: isCompact, readiness: .ready, isChoosing: .constant(false), generate: {}, choices: { EmptyView() })
-                check(width(button), GenerateButton<EmptyView>.width(agent: .claude, rewrites: rewrites, isCompact: isCompact), "Generate")
+        let ollama = NamedAgent(id: .custom(UUID()), name: "Ollama", shortName: "Ollama")
+        for agent in [NamedAgent.claude, ollama] {
+            for (rewrites, all) in [(false, false), (false, true), (true, false)] {
+                for isCompact in [false, true] {
+                    let button = GenerateButton(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: all, readiness: .ready, isChoosing: .constant(false), generate: {}, choices: { EmptyView() })
+                    check(width(button), GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: all), "Describe")
+                }
             }
         }
         for isShort in [false, true] {

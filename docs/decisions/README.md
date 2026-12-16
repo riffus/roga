@@ -168,7 +168,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [158](0158-make-or-move-a-bookmark-from-a-changes-menu-in-a-jj-workspace.md) | Make or move a bookmark from a change's menu in a jj workspace | Accepted |
 | [159](0159-draw-changes-jj-wont-rewrite-as-diamonds.md) | Draw changes jj won't rewrite as diamonds, and stress every change ID's prefix | Accepted |
 | [160](0160-make-claude-codes-worktrees-jj-workspaces-in-repositories-jj-shares.md) | Make Claude Code's worktrees jj workspaces in repositories jj shares | Superseded by [174](0174-stop-making-claude-codes-worktrees-jj-workspaces.md), which removes the plugin |
-| [161](0161-show-an-agents-icon-in-place-of-its-name.md) | Show an agent's icon in place of its name | Its rule that Settings, setup and menus keep the names changed to show the icon beside the name by [165](0165-show-an-agents-icon-beside-its-name-where-its-set-up.md) |
+| [161](0161-show-an-agents-icon-in-place-of-its-name.md) | Show an agent's icon in place of its name | Its rule that Settings, setup and menus keep the names changed to show the icon beside the name by [165](0165-show-an-agents-icon-beside-its-name-where-its-set-up.md), and Describe's icon put after the word, in place of its chevron, by [192](0192-put-describe-beside-commit-with-its-agent-after-it.md) |
 | [162](0162-set-jjs-identity-and-signing-from-the-identity-popover.md) | Set jj's identity and signing from the identity popover | Accepted |
 | [163](0163-update-the-workspaces-an-edit-moves-and-say-when-one-is-stale-in-the-branch-row.md) | Update the workspaces an edit moves, and say when one is stale in the branch row | Accepted |
 | [164](0164-support-opencode-with-its-status-from-its-servers-events.md) | Support OpenCode, with its status from its server's events | Accepted |
@@ -187,15 +187,16 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [177](0177-open-a-worktree-on-its-changes-or-its-commit.md) | Open a worktree on its changes, or the commit it's on | Accepted |
 | [178](0178-dash-a-worktree-rows-branch-and-leave-it-off-this-ones.md) | Dash a worktree row's branch, and leave it off this one's | Its dashed badges dropped, so that every row starts with how much is uncommitted, by [181](0181-say-how-much-is-uncommitted-first-in-every-worktrees-row.md) |
 | [179](0179-put-the-signing-key-at-the-end-of-the-signature-line.md) | Put the signing key at the end of the Signature line | Accepted |
-| [180](0180-lay-the-message-box-out-like-an-agents-prompt.md) | Lay the message box out like an agent's prompt | The words of the empty box changed by [184](0184-call-them-changes-outside-the-file-list.md), and the count of changes left to the row under the box, in a wide window, by [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) |
+| [180](0180-lay-the-message-box-out-like-an-agents-prompt.md) | Lay the message box out like an agent's prompt | The words of the empty box changed by [184](0184-call-them-changes-outside-the-file-list.md), and the count of changes left to the row under the box, in a wide window, by [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md). Describe moved beside Commit by [192](0192-put-describe-beside-commit-with-its-agent-after-it.md) |
 | [181](0181-say-how-much-is-uncommitted-first-in-every-worktrees-row.md) | Say how much is uncommitted first in every worktree's row | `uncommitted files` changed to `changed files` by [184](0184-call-them-changes-outside-the-file-list.md), and left out beside a busy agent with no changes by [188](0188-a-worktree-with-no-changes-shows-only-a-busy-agent.md) |
 | [182](0182-the-current-branchs-badge-keeps-the-others-weight.md) | The current branch's badge keeps the others' weight | Accepted |
 | [183](0183-ask-about-sessions-without-hooks-when-their-status-changes.md) | Ask about sessions without hooks when their status changes | Accepted |
 | [184](0184-call-them-changes-outside-the-file-list.md) | Call them changes outside the file list | Accepted |
 | [185](0185-a-reset-keeps-the-changes-or-discards-them.md) | A reset keeps the changes or discards them | Accepted |
-| [186](0186-describe-the-changes-staged-or-not.md) | Describe the changes, staged or not | Accepted |
+| [186](0186-describe-the-changes-staged-or-not.md) | Describe the changes, staged or not | Its button made to say Describe All with nothing staged, and moved beside Commit, by [192](0192-put-describe-beside-commit-with-its-agent-after-it.md) |
 | [187](0187-count-only-the-agents-that-need-someone-in-the-title-row.md) | Count only the agents that need someone in the title row | The branch put after the repository's name in a wide window by [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) |
 | [188](0188-a-worktree-with-no-changes-shows-only-a-busy-agent.md) | A worktree with no changes shows only a busy agent | Accepted |
 | [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) | Show every changed file in one scroll under the message | How its checks look changed by [191](0191-draw-a-staged-files-check-in-commits-orange.md) |
 | [190](0190-dash-the-graph-down-from-what-isnt-pushed.md) | Dash the graph down from what isn't pushed | Accepted |
 | [191](0191-draw-a-staged-files-check-in-commits-orange.md) | Draw a staged file's check in Commit's orange | Accepted |
+| [192](0192-put-describe-beside-commit-with-its-agent-after-it.md) | Put Describe beside Commit, with its agent after it | Accepted |

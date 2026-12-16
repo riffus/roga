@@ -8,13 +8,13 @@ import SwiftUI
 /// (decision 180): one text box, with the first line in bold, the way the
 /// commit panel will show it, and one row under the text (`BoxRow`). The row
 /// starts with how much is uncommitted, which opens what can be done with all
-/// of it, then whether the commit is a new one or amends, then Describe and
-/// the shield for signing, and ends in Commit, whose chevron has Commit and
-/// Push. It's over the files in the pane beside history (decision 189), where the
-/// row under it has how much is uncommitted, and otherwise the foot of the
-/// panel under the files (decision 30), where the line over it is its only
-/// edge. There it fills the fifth of the panel it's given, and grows past that
-/// as it fills.
+/// of it, then whether the commit is a new one or amends and the shield for
+/// signing, and ends in what there is to do: Describe, and Commit, whose chevron
+/// has Commit and Push (decision 192). It's over the files in the pane beside
+/// history (decision 189), where the row under it has how much is uncommitted,
+/// and otherwise the foot of the panel under the files (decision 30), where the
+/// line over it is its only edge. There it fills the fifth of the panel it's
+/// given, and grows past that as it fills.
 ///
 /// Whatever's running shows where it was started, with Stop in that button's
 /// place. While an agent writes (decision 41), Describe turns into Stop and the
@@ -68,6 +68,7 @@ struct CommitBox: View {
             hasText: !composer.shownMessage.allSatisfy(\.isWhitespace),
             isWriting: generator.isWriting,
             readiness: generator.readiness,
+            describesAll: composer.commitsEverything,
             // jj has no staging area, so an agent describes the working copy's
             // whole change there (decision 157).
             describes: composer.isJJWorkspace
@@ -236,10 +237,11 @@ struct CommitBox: View {
 
     // MARK: The row of buttons
 
-    /// What the commit is made of and how at the left, and Commit at the right.
-    /// Their words get shorter, a step at a time, when the row is short of
-    /// room (`BoxRowFit`), and in the narrowest panels Commit goes onto a line
-    /// of its own.
+    /// What the commit is made of and how at the left, and what there is to do
+    /// at the right, in the order it's done: Describe, then Commit. Their words
+    /// get shorter, a step at a time, when the row is short of room
+    /// (`BoxRowFit`), and in the narrowest panels those two go onto a line of
+    /// their own.
     private var row: some View {
         // The row under the box says it there.
         let count = isOverFiles ? nil : composer.changeCount
@@ -248,15 +250,15 @@ struct CommitBox: View {
             if fit.isStacked {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: BoxRow.spacing) { leading(fit, count) }
-                    HStack(spacing: 0) {
+                    HStack(spacing: BoxRow.gap) {
                         Spacer(minLength: 0)
                         trailing(fit)
                     }
                 }
                 .padding(.vertical, 6)
             } else {
-                HStack(spacing: BoxRow.spacing) {
-                    leading(fit, count)
+                HStack(spacing: BoxRow.gap) {
+                    HStack(spacing: BoxRow.spacing) { leading(fit, count) }
                     Spacer(minLength: 0)
                     trailing(fit)
                 }
@@ -286,11 +288,6 @@ struct CommitBox: View {
             if let kind = composer.kind {
                 CommitKindMenu(kind: kind, composer: composer, fit: fit)
             }
-            if case .writing(let writing) = generator.phase {
-                CommitBoxStopWriting(writing: writing, stop: generator.stop)
-            } else {
-                generate(fit)
-            }
             if showsSigning, let repository, let list {
                 CommitSigningButton(identity: repository.identity, repository: repository, list: list)
             }
@@ -304,11 +301,16 @@ struct CommitBox: View {
     }
 
     @ViewBuilder private func generate(_ fit: BoxRowFit) -> some View {
-        if case .shown(let agent, let rewrites, let readiness, let describes) = generateButton, let agents {
+        // Before Rewrite, so that it comes and goes without moving anything.
+        if case .written(let written) = generator.phase {
+            CommitBoxUndo(written: written, isIcon: fit.isUndoIcon, undo: generator.undo)
+        }
+        if case .shown(let agent, let rewrites, let readiness, let describesAll, let describes) = generateButton, let agents {
             GenerateButton(
                 agent: agent,
                 rewrites: rewrites,
-                isCompact: fit.isGenerateIcon,
+                isCompact: fit.isGenerateShort,
+                describesAll: describesAll,
                 describes: describes,
                 readiness: readiness,
                 isChoosing: $isChoosingAgent
@@ -329,15 +331,17 @@ struct CommitBox: View {
                 )
             }
         }
-        if case .written(let written) = generator.phase {
-            CommitBoxUndo(written: written, isIcon: fit.isUndoIcon, undo: generator.undo)
-        }
     }
 
     @ViewBuilder private func trailing(_ fit: BoxRowFit) -> some View {
         if composer.isSlow {
             CommitBoxStopCommitting(stop: composer.stop)
         } else {
+            if case .writing(let writing) = generator.phase {
+                CommitBoxStopWriting(writing: writing, stop: generator.stop)
+            } else {
+                generate(fit)
+            }
             CommitButton(composer: composer, isShort: fit.isCommitShort)
         }
     }
@@ -356,24 +360,24 @@ struct CommitBox: View {
             var widths: [CGFloat] = []
             if let count { widths.append(ChangeCountMenu.width(count, fit: fit)) }
             if let kind = composer.kind { widths.append(CommitKindMenu.width(kind, fit: fit)) }
-            if case .writing = generator.phase {
-                widths.append(CommitBoxStopWriting.width)
-            } else {
-                if case .shown(let agent, let rewrites, _, let describes) = generateButton, agents != nil {
-                    widths.append(GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateIcon, describes: describes))
-                }
-                if case .written = generator.phase {
-                    widths.append(CommitBoxUndo.width(isIcon: fit.isUndoIcon))
-                }
-            }
             if showsSigning {
                 widths.append(CommitSigningButton.width(IdentityException(repository?.identity, defaultIdentity: list?.defaultIdentity)))
             }
             return widths
-        } commit: { fit in
-            if composer.isSlow { return CommitBoxStopCommitting.width }
+        } trailing: { fit in
+            if composer.isSlow { return [CommitBoxStopCommitting.width] }
+            var widths: [CGFloat] = []
+            if case .writing = generator.phase {
+                widths.append(CommitBoxStopWriting.width)
+            } else {
+                if case .written = generator.phase { widths.append(CommitBoxUndo.width(isIcon: fit.isUndoIcon)) }
+                if case .shown(let agent, let rewrites, _, let describesAll, let describes) = generateButton, agents != nil {
+                    widths.append(GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateShort, describesAll: describesAll, describes: describes))
+                }
+            }
             let action = composer.action
-            return CommitButton.width(title: fit.isCommitShort ? action.shortTitle : action.title, hasMenu: composer.hasMoreWaysToCommit)
+            widths.append(CommitButton.width(title: fit.isCommitShort ? action.shortTitle : action.title, hasMenu: composer.hasMoreWaysToCommit))
+            return widths
         }
     }
 }

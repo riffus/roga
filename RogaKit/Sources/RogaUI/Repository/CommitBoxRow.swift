@@ -67,18 +67,19 @@ struct BoxRowFit: Equatable {
     var isCountPlain = false
     /// New and Amend, without "commit" or which one.
     var isKindShort = false
-    /// The agent's icon without Describe or Rewrite.
-    var isGenerateIcon = false
     /// The lines added and removed, without how many files.
     var isCountShort = false
     /// New as an icon.
     var isKindIcon = false
-    /// Commit on a line of its own.
+    /// Describe or Rewrite alone, without All or the agent's icon. It's last,
+    /// since choosing an agent is then only in the Changes menu.
+    var isGenerateShort = false
+    /// Describe and Commit on a line of their own.
     var isStacked = false
 
     static let widestFirst: [BoxRowFit] = {
         var fits = [BoxRowFit()]
-        for step in [\BoxRowFit.isUndoIcon, \.isCommitShort, \.isCountPlain, \.isKindShort, \.isGenerateIcon, \.isCountShort, \.isKindIcon] {
+        for step in [\BoxRowFit.isUndoIcon, \.isCommitShort, \.isCountPlain, \.isKindShort, \.isCountShort, \.isKindIcon, \.isGenerateShort] {
             var next = fits[fits.count - 1]
             next[keyPath: step] = true
             fits.append(next)
@@ -87,22 +88,28 @@ struct BoxRowFit: Equatable {
     }()
 
     /// The widest way of saying the row that fits in `room`. When none does,
-    /// Commit goes onto a line of its own, and each line says as much as fits
-    /// it, or as little as it can, which is then cut short.
+    /// what's at the right goes onto a line of its own, and each line says as
+    /// much as fits it, or as little as it can, which is then cut short.
     ///
     /// - Parameters:
-    ///   - tools: How wide each button before Commit is, said that way.
-    ///   - commit: How wide Commit is, said that way.
-    static func widest(in room: CGFloat, tools: (BoxRowFit) -> [CGFloat], commit: (BoxRowFit) -> CGFloat) -> BoxRowFit {
+    ///   - leading: How wide each button at the left is, said that way.
+    ///   - trailing: How wide each button at the right is, said that way: Undo,
+    ///     Describe and Commit.
+    static func widest(in room: CGFloat, leading: (BoxRowFit) -> [CGFloat], trailing: (BoxRowFit) -> [CGFloat]) -> BoxRowFit {
         guard room > 0 else { return BoxRowFit() }
-        func leading(_ fit: BoxRowFit) -> CGFloat {
-            let widths = tools(fit)
-            return widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * BoxRow.spacing
+        func width(_ buttons: [CGFloat], spacing: CGFloat) -> CGFloat {
+            buttons.reduce(0, +) + CGFloat(max(buttons.count - 1, 0)) * spacing
         }
-        if let fit = widestFirst.first(where: { leading($0) + BoxRow.gap + commit($0) <= room }) { return fit }
-        var fit = widestFirst.first { leading($0) <= room } ?? widestFirst[widestFirst.count - 1]
+        func start(_ fit: BoxRowFit) -> CGFloat { width(leading(fit), spacing: BoxRow.spacing) }
+        func end(_ fit: BoxRowFit) -> CGFloat { width(trailing(fit), spacing: BoxRow.gap) }
+        if let fit = widestFirst.first(where: { start($0) + BoxRow.gap + end($0) <= room }) { return fit }
+        let shortest = widestFirst[widestFirst.count - 1]
+        var fit = widestFirst.first { start($0) <= room } ?? shortest
+        let second = widestFirst.first { end($0) <= room } ?? shortest
+        fit.isUndoIcon = second.isUndoIcon
+        fit.isCommitShort = second.isCommitShort
+        fit.isGenerateShort = second.isGenerateShort
         fit.isStacked = true
-        fit.isCommitShort = commit(BoxRowFit()) > room
         return fit
     }
 }
