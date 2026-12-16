@@ -127,6 +127,10 @@ struct DiffStackControllerTests {
         stack.scroll(to: 122)
         #expect(stack.isBarHeld)
         #expect(stack.bar?.frame.minY == 150)
+        // With no files it has no height, and nothing in it shows.
+        #expect(stack.bar?.isHidden == false)
+        stack.barHeight = 0
+        #expect(stack.bar?.isHidden == true)
     }
 
     @Test func aMessageThatGrowsOutOfViewLeavesTheFilesWhereTheyAre() throws {

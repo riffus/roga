@@ -383,6 +383,8 @@ public final class DiffStackController: NSObject {
         let visible = scrollView.contentView.bounds
         lead?.frame = NSRect(x: 0, y: 0, width: visible.width, height: leadHeight)
         bar?.frame = NSRect(x: 0, y: max(leadHeight, visible.minY), width: visible.width, height: barHeight)
+        // What's in it would draw past it.
+        bar?.isHidden = barHeight == 0
         isBarHeld = leadHeight > 0 && visible.minY >= leadHeight - leadFoot
 
         let files = filesInView

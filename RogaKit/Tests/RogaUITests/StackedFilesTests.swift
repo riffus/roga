@@ -183,6 +183,41 @@ extension DiscardTests {
         while try lines() != folded { try await Task.sleep(for: .milliseconds(5)) }
     }
 
+    @Test func oneFileCanShowWholeWhileTheRestShowTheirHunks() async throws {
+        let work = try await worktree()
+        let files = work.model.stackedFiles
+        try work.write(numbers(replacing: [3: "three", 30: "thirty"]), to: "a.txt")
+        try work.write("changed\n", to: "b.txt")
+        await work.open()
+        await showStack(of: work)
+        let key = StackedFiles.Key(path: "a.txt")
+        let other = StackedFiles.Key(path: "b.txt")
+        func document(_ key: StackedFiles.Key) throws -> DiffDocument { try #require(files.shortText(for: key)?.documents.first) }
+        #expect(try document(key).hunkBands.count == 2)
+        let folded = try document(key).lines.count
+
+        // Asking for all of a file that's folded opens it.
+        files.toggleOpen(key)
+        files.toggleWholeFile(key)
+        #expect(files.showsWholeFile(key))
+        #expect(!files.showsWholeFile(other))
+        #expect(files.isOpen(try row("a.txt", in: work)))
+        while try document(key).lines.count == folded { try await Task.sleep(for: .milliseconds(5)) }
+        // Every line, with the old ones of the two that changed.
+        let all = numbers(replacing: [:]).split(separator: "\n").count
+        #expect(try document(key).lines.count == all + 2)
+        #expect(try document(key).hunkBands.isEmpty)
+        // There are no hunks to open or stage in it.
+        let controller = DiffTextController()
+        files.prepare(controller, for: key)
+        #expect(controller.toggleGap == nil)
+        #expect(controller.stageHunk == nil)
+
+        files.toggleWholeFile(key)
+        while try document(key).lines.count != folded { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(try document(key).hunkBands.count == 2)
+    }
+
     @Test func findingTextGoesThroughEveryFile() async throws {
         let work = try await worktree()
         let files = work.model.stackedFiles
