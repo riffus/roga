@@ -33,7 +33,7 @@ nonisolated struct HunkBand: Sendable, Hashable {
         var isOpen: Bool
 
         var words: String {
-            if count == 0 { return hunk == 0 ? "Start of the file" : "No lines between" }
+            if count == 0 { return hunk == 0 ? "Start of file" : "" }
             return count == 1 ? "1 unmodified line" : "\(count.formatted()) unmodified lines"
         }
     }
@@ -47,12 +47,23 @@ nonisolated struct HunkBand: Sendable, Hashable {
     }
 
     /// Where the header and the buttons go, from the top of the band's first row:
-    /// below the gap, down to the line at the bottom. A band that says what's
-    /// left out is filled and has no line, so it uses all of its height.
-    static func content(lineHeight: CGFloat, isFilled: Bool = false) -> (top: CGFloat, height: CGFloat) {
-        let gap = isFilled ? 0 : gap(lineHeight: lineHeight)
+    /// below the gap, down to the line at the bottom.
+    static func content(lineHeight: CGFloat) -> (top: CGFloat, height: CGFloat) {
+        let gap = gap(lineHeight: lineHeight)
         return (gap, lineHeight * CGFloat(rowCount) - gap)
     }
+
+    /// The same for this band. One that says what's left out is filled rather
+    /// than ended by a line, and the fill has a little space over and under it.
+    /// At the top of a file it starts right under the file's row.
+    func content(lineHeight: CGFloat) -> (top: CGFloat, height: CGFloat) {
+        guard gap != nil else { return Self.content(lineHeight: lineHeight) }
+        return (row == 0 ? -Self.aroundFill : Self.aroundFill, lineHeight * CGFloat(Self.rowCount) - 2 * Self.aroundFill)
+    }
+
+    /// The space over and under a band's fill, which is as much as there is over
+    /// the text.
+    static let aroundFill: CGFloat = 4
 
     /// How tall a button on the band is: as tall as a small button elsewhere,
     /// unless the band is too thin for that.
@@ -64,9 +75,16 @@ nonisolated struct HunkBand: Sendable, Hashable {
     /// tall, so that they sit on a baseline as a row's text does, centered under
     /// the gap and rounded up the view rather than down, which lines them up with
     /// the words on the band's buttons.
-    static func headingTop(lineHeight: CGFloat, isFilled: Bool = false) -> CGFloat {
-        let content = content(lineHeight: lineHeight, isFilled: isFilled)
-        return (content.top + (content.height - lineHeight) / 2).rounded(.down)
+    static func headingTop(lineHeight: CGFloat) -> CGFloat {
+        headingTop(in: content(lineHeight: lineHeight), lineHeight: lineHeight)
+    }
+
+    func headingTop(lineHeight: CGFloat) -> CGFloat {
+        Self.headingTop(in: content(lineHeight: lineHeight), lineHeight: lineHeight)
+    }
+
+    private static func headingTop(in content: (top: CGFloat, height: CGFloat), lineHeight: CGFloat) -> CGFloat {
+        (content.top + (content.height - lineHeight) / 2).rounded(.down)
     }
 }
 
@@ -83,6 +101,10 @@ final class HunkHeaders: NSView {
         var isHovering = false
         /// Where it's drawn, which ends before the band's buttons while they show.
         var box: NSRect
+        /// What's filled behind a gap's words, as wide as the view.
+        var fill: NSRect?
+        /// Whether the other side of the change has the words.
+        var isBlank = false
     }
 
     var headers: [Header] = [] {
@@ -105,7 +127,11 @@ final class HunkHeaders: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let paragraph = metrics.paragraph.mutableCopy() as! NSMutableParagraphStyle
         paragraph.lineBreakMode = .byTruncatingTail
-        for header in headers where header.box.intersects(dirtyRect) && header.box.width > 0 {
+        DiffStyle.gapBackground.setFill()
+        for header in headers {
+            if let fill = header.fill, fill.intersects(dirtyRect) { fill.fill(using: .sourceOver) }
+        }
+        for header in headers where header.box.intersects(dirtyRect) && header.box.width > 0 && !header.isBlank {
             if let gap = header.gap {
                 draw(gap, of: header, in: paragraph)
                 continue

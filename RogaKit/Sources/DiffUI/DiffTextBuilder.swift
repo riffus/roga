@@ -155,7 +155,6 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
             return conflicts.rows[row]?.background
         }
         if fillerRows.contains(row) { return DiffStyle.fillerBackground }
-        if lines[row].kind == .hunkHeader, hunkBand(atRow: row)?.gap != nil { return DiffStyle.gapBackground }
         return DiffStyle.background(lines[row].kind)
     }
 
@@ -242,6 +241,18 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         ranges(of: query)
     }
 
+    /// Which of some matches is at a place in the patch: the one that's `number`
+    /// along, from 0, in the line whose text starts at a byte of the patch.
+    public func index(ofMatch number: Int, inLineAt start: Int, among matches: [NSRange]) -> Int? {
+        guard let first = matches.firstIndex(where: { match in
+            let line = lines[lineIndex(atCharacter: match.location)]
+            return line.kind != .hunkHeader && line.text.lowerBound == start && !line.text.isEmpty
+        }) else { return nil }
+        let index = first + number
+        guard matches.indices.contains(index), lineIndex(atCharacter: matches[index].location) == lineIndex(atCharacter: matches[first].location) else { return nil }
+        return index
+    }
+
     /// Where some text shows, in order and without overlapping, in UTF-16 code
     /// units, stopping if the task is cancelled.
     func ranges(of query: String) -> [NSRange] {
@@ -297,39 +308,9 @@ nonisolated public enum DiffTextBuilder {
         build(patch, metrics: .of(font))
     }
 
-    /// A patch that says what its hunks leave out, as in "19 unmodified lines",
-    /// in place of git's headers (decision 189).
-    ///
-    /// - Parameter keepsFirstGap: Whether the first hunk has that row even when
-    ///   nothing comes before it, for its buttons to go on.
-    @concurrent
-    public static func document(for opened: OpenedPatch, keepsFirstGap: Bool, in font: CodeFont = .current) async -> DiffDocument {
-        build(opened, keepsFirstGap: keepsFirstGap, metrics: .of(font))
-    }
-
-    /// The two sides of the same, for showing beside each other: the file before
-    /// the change and after it. Both have as many rows, and a line is on the
-    /// same one in both. Where one side has more lines, the other has empty rows.
-    @concurrent
-    public static func sides(for opened: OpenedPatch, keepsFirstGap: Bool, in font: CodeFont = .current) async -> (old: DiffDocument, new: DiffDocument) {
-        buildSides(Rows(opened, keepsFirstGap: keepsFirstGap), of: opened.patch, layout: .hunks, metrics: .of(font))
-    }
-
-    /// The two sides of a whole file.
-    @concurrent
-    public static func sides(forWholeFile patch: FilePatch, in font: CodeFont = .current) async -> (old: DiffDocument, new: DiffDocument) {
-        buildSides(Rows(wholeFile: patch), of: patch, layout: .inline, metrics: .of(font))
-    }
-
     /// How many rows a patch takes, which says how tall it is before any of its
     /// text is built.
-    public static func rowCount(of patch: FilePatch, layout: DiffLayout, isSideBySide: Bool, keepsFirstGap: Bool) -> Int {
-        if !isSideBySide, layout == .inline { return patch.lines.count - patch.hunkCount }
-        let opened = OpenedPatch(patch)
-        return rowCount(of: opened, layout: layout, isSideBySide: isSideBySide, keepsFirstGap: keepsFirstGap)
-    }
-
-    public static func rowCount(of opened: OpenedPatch, layout: DiffLayout, isSideBySide: Bool, keepsFirstGap: Bool) -> Int {
+    static func rowCount(of opened: OpenedPatch, layout: DiffLayout, isSideBySide: Bool, keepsFirstGap: Bool) -> Int {
         let dropped = layout == .hunks && !keepsFirstGap && opened.gaps.first?.count == 0 ? 1 : 0
         let bands = layout == .inline ? 0 : (opened.gaps.count - dropped) * HunkBand.rowCount
         guard isSideBySide else { return opened.patch.lines.count - opened.gaps.count + bands }
@@ -483,7 +464,7 @@ nonisolated public enum DiffTextBuilder {
         build(Rows(opened, keepsFirstGap: keepsFirstGap), of: opened.patch, layout: .hunks, metrics: metrics)
     }
 
-    private static func build(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, conflicts: ConflictLayout? = nil, metrics: DiffMetrics) -> DiffDocument {
+    static func build(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, conflicts: ConflictLayout? = nil, metrics: DiffMetrics) -> DiffDocument {
         let text = RowText(rows.lines, of: patch)
         // A conflicted file's sides aren't a change from one to the other.
         let changedWords = conflicts == nil && rows.lines.count <= wholeLayoutLimit

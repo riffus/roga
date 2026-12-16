@@ -34,7 +34,10 @@ struct DiffSidesTests {
         #expect(document.hunkBands.map(\.label) == ["func one()", ""])
         #expect(document.hunkBands.compactMap(\.gap?.words) == ["9 unmodified lines", "26 unmodified lines"])
         #expect(document.hunkBands.map(\.line) == [0, 6])
-        #expect(document.background(ofRow: 0) != nil)
+        // Its fill is drawn with its words, and starts at the file's row.
+        #expect(document.background(ofRow: 0) == nil)
+        #expect(document.hunkBands[0].content(lineHeight: 17) == (-4, 26))
+        #expect(document.hunkBands[1].content(lineHeight: 17) == (4, 26))
         #expect(document.rowCount == DiffTextBuilder.rowCount(of: try opened(Self.twoHunks), layout: .hunks, isSideBySide: false, keepsFirstGap: true))
         #expect(HunkBand.Gap(hunk: 0, count: 1, isOpen: false).words == "1 unmodified line")
     }
@@ -88,7 +91,24 @@ struct DiffSidesTests {
         let (old, new) = DiffTextBuilder.buildSides(.init(wholeFile: patch), of: patch, layout: .inline)
         #expect(rows(old) == ["a", "b", "c"])
         #expect(rows(new) == ["a", "B", "c"])
-        #expect(DiffTextBuilder.rowCount(of: patch, layout: .inline, isSideBySide: true, keepsFirstGap: true) == 3)
-        #expect(DiffTextBuilder.rowCount(of: patch, layout: .inline, isSideBySide: false, keepsFirstGap: true) == 4)
+        #expect(DiffStackPatch(OpenedPatch(patch), layout: .inline, isSideBySide: true, keepsFirstGap: true).rowCount == 3)
+        #expect(DiffStackPatch(OpenedPatch(patch), layout: .inline, isSideBySide: false, keepsFirstGap: true).rowCount == 4)
+    }
+
+    /// Finding text goes through the patches, since most files' texts aren't
+    /// built, and has to agree with what the text shows.
+    @Test(arguments: [false, true]) func findsTextInThePatchWhereTheTextHasIt(isSideBySide: Bool) throws {
+        let patch = try opened("@@ -3,3 +3,3 @@ func more()\n more and More\n-old näme\n+no more näme\n last\n")
+        let shown = DiffStackPatch(patch, layout: .hunks, isSideBySide: isSideBySide, keepsFirstGap: true)
+        let matches = PatchMatch.find("MORE", in: patch.patch)
+        #expect(matches.map(\.number) == [0, 1, 0])
+        let rows = matches.map { shown.row(ofLineAt: $0.line) }
+        #expect(rows == (isSideBySide ? [2, 2, 3] : [2, 2, 4]))
+        let document = try #require(shown.text().documents.last)
+        let ranges = document.ranges(of: "MORE")
+        #expect(matches.map { document.index(ofMatch: $0.number, inLineAt: $0.line, among: ranges) } == [0, 1, 2])
+        #expect(ranges.map { document.row(ofCharacter: $0.location) } == rows.map { $0! })
+        #expect(PatchMatch.find("NÄME", in: patch.patch).count == 2)
+        #expect(PatchMatch.find("", in: patch.patch).isEmpty)
     }
 }

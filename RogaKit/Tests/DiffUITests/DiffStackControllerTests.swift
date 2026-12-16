@@ -30,13 +30,12 @@ struct DiffStackControllerTests {
         func shortText(for id: AnyHashable) -> DiffStackText? { isAtOnce ? build(id.base as! Int) : nil }
         func text(for id: AnyHashable) async -> DiffStackText? { build(id.base as! Int) }
         func prepare(_ controller: DiffTextController, for id: AnyHashable) { prepared.append(id.base as! Int) }
+        func showed(_ controller: DiffTextController, for id: AnyHashable) {}
 
         private func build(_ id: Int) -> DiffStackText? {
             built.append(id)
             guard let patch = try? patch(id) else { return nil }
-            guard isSideBySide else { return .one(DiffTextBuilder.build(patch, keepsFirstGap: false)) }
-            let sides = DiffTextBuilder.buildSides(.init(patch, keepsFirstGap: false), of: patch.patch, layout: .hunks)
-            return .sides(old: sides.old, new: sides.new)
+            return DiffStackPatch(patch, layout: .hunks, isSideBySide: isSideBySide, keepsFirstGap: false).text()
         }
     }
 

@@ -32,7 +32,7 @@ public struct DiffStackItem {
 }
 
 /// The text of one file, or of its two sides for showing beside each other.
-public enum DiffStackText {
+nonisolated public enum DiffStackText: Sendable {
     case one(DiffDocument)
     case sides(old: DiffDocument, new: DiffDocument)
 
@@ -58,6 +58,8 @@ public protocol DiffStackSource: AnyObject {
     func text(for id: AnyHashable) async -> DiffStackText?
     /// Gives a diff view the commands of the file it's about to show.
     func prepare(_ controller: DiffTextController, for id: AnyHashable)
+    /// Says that a diff view has another text in it, or a newer one.
+    func showed(_ controller: DiffTextController, for id: AnyHashable)
 }
 
 /// Every changed file in one scroll (decision 189). Rows are all one height and
@@ -479,6 +481,7 @@ public final class DiffStackController: NSObject {
                 diff.version = version
                 diff.layOut()
                 if isNew { diff.sideways = sideways[item.id] ?? 0 }
+                diff.controllers.forEach { source.showed($0, for: item.id) }
             }
         }
         // It's there but empty while the file's text is on its way, with nothing

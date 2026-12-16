@@ -10,6 +10,15 @@ final class DiffTextView: NSTextView {
     /// button on a band.
     var isCovered: ((NSPoint) -> Bool)?
 
+    /// Says that the text has been given the keyboard.
+    var focused: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        focused?()
+        return true
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         // A copy, because a text view's menu can be shared by all of them.
         let menu = (super.menu(for: event)?.copy() as? NSMenu) ?? NSMenu()

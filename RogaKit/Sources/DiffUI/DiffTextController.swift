@@ -77,6 +77,11 @@ public final class DiffTextController: NSObject {
     /// How much of the view's right edge is kept clear of buttons, for a scroller
     /// that isn't this view's.
     var trailingRoom: CGFloat = 0
+    /// Says that the text has been given the keyboard, as by a press in it.
+    public var focused: (() -> Void)? {
+        get { textView.focused }
+        set { textView.focused = newValue }
+    }
     /// Says that the text has scrolled, either way.
     var scrolled: (() -> Void)?
 
@@ -381,7 +386,7 @@ public final class DiffTextController: NSObject {
             return
         }
         let header = hunk.line
-        let content = HunkBand.content(lineHeight: metrics.lineHeight, isFilled: hunk.gap != nil)
+        let content = hunk.content(lineHeight: metrics.lineHeight)
         let top = textView.textContainerOrigin.y + CGFloat(row) * metrics.lineHeight + content.top
         let band = view.convert(NSRect(x: 0, y: top, width: 1, height: content.height - 1), from: textView)
         let clip = scrollView.contentView
@@ -440,13 +445,9 @@ public final class DiffTextController: NSObject {
         let buttons = hunkButtons.filter { !$0.isHidden }
         let pointer = view.window.map { $0.mouseLocationOutsideOfEventStream }
         let hovered = sides.isPointerInside ? pointer.flatMap { gap(atWindowPoint: $0) } : nil
-        // The old side says what's left out, for both.
-        guard document.side != .new else {
-            hunkHeaders.headers = []
-            return
-        }
         hunkHeaders.headers = document.hunkBands.filter { $0.row + HunkBand.rowCount > firstRow && $0.row <= lastRow }.map { band in
-            let top = HunkBand.headingTop(lineHeight: lineHeight, isFilled: band.gap != nil)
+            let content = band.content(lineHeight: lineHeight)
+            let top = band.headingTop(lineHeight: lineHeight)
             let row = hunkHeaders.convert(NSRect(x: 0, y: origin + CGFloat(band.row) * lineHeight + top, width: 1, height: lineHeight), from: textView)
             let onBand = buttons.filter { $0.header == band.line }.map(\.frame.minX)
             let right = onBand.min().map { $0 - 8 } ?? end
@@ -454,7 +455,10 @@ public final class DiffTextController: NSObject {
                 label: band.label,
                 gap: band.gap,
                 isHovering: band.gap != nil && band.gap == hovered && toggleGap != nil,
-                box: NSRect(x: DiffStyle.bandInset, y: row.minY, width: max(0, right - DiffStyle.bandInset), height: lineHeight)
+                box: NSRect(x: DiffStyle.bandInset, y: row.minY, width: max(0, right - DiffStyle.bandInset), height: lineHeight),
+                fill: band.gap == nil ? nil : NSRect(x: 0, y: row.minY - top + content.top, width: view.bounds.width, height: content.height),
+                // The old side says what's left out, for both.
+                isBlank: document.side == .new
             )
         }
     }
