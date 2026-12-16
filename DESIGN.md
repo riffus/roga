@@ -258,7 +258,7 @@ The frontmatter gives each color in the light appearance, with a `-dark` token f
 **Key Characteristics:**
 
 - Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window.
-- One action color, Ember Orange, used only where a click runs something now.
+- One action color, Ember Orange, used only where a click runs something now and on the checks of the files Commit would take.
 - Meaning colors for Git (lanes, branches, what was added or removed, conflict sides) come from the chosen theme, Monokai or Xcode, in both appearances.
 - The system font at explicit Mac point sizes, with 13 as the body size, and SF Mono for anything typed.
 - Controls stay quiet until the pointer reaches them, then answer with a gray fill.
@@ -270,7 +270,7 @@ The palette is gray almost everywhere, with Ember Orange for action, an amber an
 
 ### Primary
 
-- **Ember Orange** (`ember-orange`, `ember-orange-dark`): The color of what a click would run right now. It fills the Commit button, the button for the next step in a panel header (such as Mark Resolved), and Setup's brand button. As text, it marks a branch's pull or push count when that click would run, contextual commands in Settings, and Undo after an agent has written a message. At about half strength (42% in light, 45% in dark) it draws the one-point line around an agent's command, which brightens to 85% or 90% when the pointer arrives or the agent works. Filled buttons keep the light value in both appearances, so that white text on it stays readable.
+- **Ember Orange** (`ember-orange`, `ember-orange-dark`): The color of what a click would run right now. It fills the Commit button, the button for the next step in a panel header (such as Mark Resolved), and Setup's brand button. As text, it marks a branch's pull or push count when that click would run, contextual commands in Settings, and Undo after an agent has written a message. It also draws the check or the dash in a staged file's box, and the box's outline once all of the file is staged, since that's what Commit would take (decision 191). At about half strength (42% in light, 45% in dark) it draws the one-point line around an agent's command, which brightens to 85% or 90% when the pointer arrives or the agent works. Filled buttons keep the light value in both appearances, so that white text on it stays readable.
 
 ### Secondary
 
@@ -304,7 +304,7 @@ These come from the color theme chosen in Settings › Appearance (decision 71).
 
 ### Named Rules
 
-**The Lever Rule.** Ember Orange means a click would run something right now. When a branch is both ahead and behind, its push arrow stays gray because Git would reject the push. Orange is never decoration, never a lane color, and never a way to highlight.
+**The Lever Rule.** Ember Orange means a click would run something right now. When a branch is both ahead and behind, its push arrow stays gray because Git would reject the push. The one mark that has it without being pressed to run something is the check of a staged file, because it's what Commit would take (decision 191). Orange is never decoration, never a lane color, and never a way to highlight.
 
 **The Soft Gray Selection Rule.** Selection is a soft gray, not the accent color. The system accent color appears only as a keyboard focus ring and as the outline of a history row whose menu is open.
 
@@ -413,6 +413,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 - **Style:** Settings fields and dropdowns share one box, 28 points tall with an 8-point radius, filled with Dialog Card gray and no border. Under the pointer the fill moves a step toward the text color, darker in light mode and lighter in dark mode. The panel search field is 32 points tall, white, with a one-point separator border. At the top of a card, as in the refs card and the list of changed files, a search field has no box: it's a 44-point row with a 14-point magnifying glass, the text, and the card's line under it.
 - **Focus:** a one-point line in the system accent color two points outside the box, with a faint glow of four rings fading from 22% to 3% opacity.
 - **Dropdown list:** a separate floating panel with a 12-point radius and a one-point border, 28-point rows with a 7-point highlight, a check in the accent color, and at most 420 points tall. It opens on the press, as menus do (decision 111).
+- **Check of a file:** a 16-point box with a 4.5-point radius, in the panel's color with a 1.25-point gray outline (`#B8B8B8`, or `#6B6B6B` in dark). A staged file has a check in it and the outline, both in Ember Orange. A partly staged one has a dash in Ember Orange and keeps the gray outline. Under the pointer any of them has a fill of Ember Orange at 14% in light and 24% in dark, in place of the gray that other controls get (decision 191). A file with conflicts has a dashed outline and no fill.
 - **Switch and slider:** a 34-by-20 capsule switch with a 16-point knob, filled with ink when on and the line gray when off. The slider's track is 4 points tall with an 18-point knob.
 
 ### Navigation
@@ -454,7 +455,7 @@ Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevr
 
 ### Do:
 
-- **Do** use Ember Orange (`#C94402`, or `#F0813F` for text and lines in dark mode) only for what a click would run right now, and fill run buttons with the light value in both appearances.
+- **Do** use Ember Orange (`#C94402`, or `#F0813F` for text and lines in dark mode) only for what a click would run right now and for the check of a staged file, and fill run buttons with the light value in both appearances.
 - **Do** separate sections with a one-point Separator Gray line or a step of gray.
 - **Do** show hover and selection with the shared fills: 7.5% for a row under the pointer, 11% for a selected row, 10% (15% in dark) for a button under the pointer and 13% (20% in dark) for a pressed one.
 - **Do** take every color that means something in Git from the active theme through `ThemeColors`, and check it in Monokai and Xcode, in light and dark.

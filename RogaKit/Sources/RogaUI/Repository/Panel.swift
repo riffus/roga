@@ -48,6 +48,9 @@ enum Palette {
     /// The same orange behind white text, which stays dark enough to read in both
     /// appearances.
     static let actionFill = Color(nsColor: NSColor(srgbRed: 201 / 255, green: 68 / 255, blue: 2 / 255, alpha: 1))
+    /// The fill of a file's check while the pointer is over it, a pale version of
+    /// the orange that a click puts there (decision 191).
+    static let actionHover = action(light: 0.14, dark: 0.24)
 
     // The color theme's colors (decision 71). Each reads the theme as a view's
     // body asks for it, so the view draws again when the theme changes.
@@ -86,6 +89,15 @@ enum Palette {
     /// The color the theme in use gives a role.
     static func themed(_ role: KeyPath<ThemeColors, ThemeColor>) -> Color {
         Color(nsColor: ColorTheme.observed.colors[keyPath: role].color)
+    }
+
+    /// `action` at a strength for each appearance.
+    static func action(light: CGFloat, dark: CGFloat) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 240 / 255, green: 129 / 255, blue: 63 / 255, alpha: dark)
+                : NSColor(srgbRed: 201 / 255, green: 68 / 255, blue: 2 / 255, alpha: light)
+        })
     }
 
     static func gray(light: CGFloat, dark: CGFloat) -> Color {
