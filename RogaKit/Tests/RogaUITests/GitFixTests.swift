@@ -1,6 +1,7 @@
 import AgentEngine
 import Foundation
 import GitRunner
+import IconUI
 import RepositoryEngine
 import Synchronization
 import TestSupport
@@ -130,8 +131,9 @@ struct GitFixTests {
     @Test func aRefusalOffersTheAgentThatGenerateRuns() async throws {
         let work = try await broken()
         work.model.branch.failure = .init(title: "Can't pull main", message: "fatal: no", command: ["pull"])
-        // The agent's icon says which agent, in place of its name (decision 161).
-        #expect(try work.offered(setup())?.words.shown == "[claude] Fix")
+        // The agent's icon after the word says which agent, in place of its
+        // name (decisions 161 and 192).
+        #expect(try work.offered(setup())?.shown == "Fix [claude]")
         #expect(try work.offered(setup())?.words.spoken == "Fix with Claude")
         #expect(try work.offered(setup())?.kind == .agent)
     }
@@ -139,7 +141,7 @@ struct GitFixTests {
     @Test func aCheckoutThatFailedOffersItToo() async throws {
         let work = try await broken()
         work.model.checkoutFailure = .init(branch: "main", message: "fatal: no", command: ["switch", "main"])
-        #expect(try work.offered(setup())?.words.shown == "[claude] Fix")
+        #expect(try work.offered(setup())?.shown == "Fix [claude]")
     }
 
     @Test func withoutAnAgentThereIsNothingToOffer() async throws {
@@ -294,9 +296,9 @@ struct GitFixTests {
         let refused = try await work.settledDialog()
         #expect(refused.title == "git refused the command")
         #expect(refused.message?.plain.contains("after it") == false)
-        // Its chevron can pick another agent first, which the button then names.
+        // Its icon can pick another agent first, which the button then shows.
         #expect(try button("Fix with Claude", in: refused).agentChoice == AgentChoice(job: .fix, worktree: work.path))
-        #expect(try work.fix.dialog(fixingWith: codexSetup())?.buttons.first?.words.shown == "[codex] Fix")
+        #expect(try work.fix.dialog(fixingWith: codexSetup())?.buttons.first?.shown == "Fix [codex]")
         try button("Fix with Claude", in: refused).action()
         #expect(work.fix.dialog?.id == "gitFix-asking")
 
@@ -323,8 +325,8 @@ struct GitFixTests {
     }
 
     /// Another agent, or a bigger model, is often what an agent that couldn't
-    /// answer needs, so Try Again's chevron picks one and Try Again asks it.
-    @Test func tryingAgainAsksTheAgentPickedFromItsChevron() async throws {
+    /// answer needs, so the icon in Try Again picks one and Try Again asks it.
+    @Test func tryingAgainAsksTheAgentPickedFromItsIcon() async throws {
         let work = try await broken()
         let asked = Asked()
         let reply = agent("Try running git fsck.")
@@ -335,13 +337,14 @@ struct GitFixTests {
         work.fix.start(command: ["pull"], said: "fatal: no", with: setup())
         let failed = try await work.settledDialog()
         #expect(failed.buttons.map(\.title) == ["Try Again", "OK"])
-        #expect(try button("Try Again", in: failed).agentChoice == AgentChoice(job: .fix, worktree: work.path))
-        try button("Try Again", in: try #require(work.fix.dialog(fixingWith: codexSetup()))).action()
+        #expect(failed.buttons.first?.shown == "Try Again [claude]")
+        #expect(try button("Try Again with Claude", in: failed).agentChoice == AgentChoice(job: .fix, worktree: work.path))
+        try button("Try Again with Codex", in: try #require(work.fix.dialog(fixingWith: codexSetup()))).action()
         await work.fix.work?.value
         #expect(asked.executables.withLock { $0 } == ["/usr/local/bin/claude", "/usr/local/bin/codex"])
     }
 
-    @Test func aRefusalsFixButtonHasTheAgentChevron() async throws {
+    @Test func aRefusalsFixButtonHasTheAgentsIcon() async throws {
         let work = try await broken()
         work.model.branch.failure = .init(title: "Can't pull main", message: "fatal: no", command: ["pull"])
         let fix = try #require(try work.offered(setup()))
@@ -357,6 +360,14 @@ struct GitFixTests {
         stop.action()
         #expect(work.fix.dialog == nil)
         #expect(work.fix.work == nil)
+    }
+}
+
+extension DialogButton {
+    /// What an agent's button shows, with the icon after the thin line as its
+    /// name in brackets, as in `Fix [claude]`.
+    var shown: String {
+        [words.shown, agent?.icon.map { "[\($0.rawValue)]" }].compactMap(\.self).joined(separator: " ")
     }
 }
 

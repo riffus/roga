@@ -203,14 +203,7 @@ extension RepositoryModel {
     private func gitFixOffer(_ setup: GenerationSetup?) -> GitFixOffer {
         { [weak self, worktree] command, said, close in
             guard let setup, let command else { return nil }
-            let title = GitFixModel.fixTitle(setup.named)
-            return DialogButton(
-                title: title.words,
-                kind: .agent,
-                agentChoice: AgentChoice(job: .fix, worktree: worktree),
-                icon: title.icon,
-                spoken: title.spoken
-            ) { [weak self] in
+            return .agent("Fix", setup.named, choice: AgentChoice(job: .fix, worktree: worktree)) { [weak self] in
                 close()
                 self?.gitFix.start(command: command, said: said, with: setup)
             }

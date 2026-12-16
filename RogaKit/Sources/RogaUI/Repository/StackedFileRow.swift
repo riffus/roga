@@ -225,6 +225,7 @@ struct StackedFileRow: View {
         if let agent, let worktree = row.source.worktree, let left = conflicts?.left {
             AgentSplitButton(
                 title: DiffPanel.resolveTitle(agent.named),
+                agent: agent.named,
                 look: .header,
                 choice: AgentChoice(job: .resolve, worktree: worktree),
                 help: DiffPanel.agentHelp(agent, worktree: worktree, left: left, squashingInto: files.isJJWorkspace ? changes.jjFixTarget() : nil)
@@ -232,6 +233,9 @@ struct StackedFileRow: View {
                 changes.askAgent(agent, in: files.reader(row.key))
             }
             .fixedSize()
+            // The icon opens its card on the press, so the row would take the
+            // click that follows, and fold the file.
+            .onTapGesture {}
         }
         if isUncommitted, !files.isJJWorkspace, conflicts?.left == 0 {
             Button("Mark Resolved") { changes.toggle(file, in: .conflicted) }

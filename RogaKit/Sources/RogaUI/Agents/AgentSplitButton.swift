@@ -1,11 +1,12 @@
 import IconUI
 import SwiftUI
 
-/// A button that has the default agent do a job, cut in two by a thin line,
-/// with a chevron that opens the agent popover under it, as a card, for
-/// choosing the agent, its model and its effort (decisions 91 and 139). Resolve in the diff's header
-/// and Fix in a dialog use it, as Describe's button does in the message box,
-/// and all three open the same popover.
+/// A button that has the default agent do a job, cut in two by a thin line.
+/// After the line is the agent's icon, which opens the agent popover under the
+/// button, as a card, for choosing the agent, its model and its effort
+/// (decisions 91, 139 and 192). Resolve in the diff's header, and Fix and Try
+/// Again in a dialog use it. Describe in the message box looks the same, and
+/// they all open the same popover.
 ///
 /// It has the orange line around it that marks an agent's command
 /// (decision 68), which lights while the card is open.
@@ -17,8 +18,10 @@ struct AgentSplitButton: View {
         case dialog
     }
 
-    /// What the main part says, after the agent's icon (decision 161).
+    /// What the main part says.
     let title: AgentWords
+    /// The agent a click runs.
+    let agent: NamedAgent
     let look: Look
     let choice: AgentChoice
     /// What the main part's tooltip says, if anything.
@@ -40,8 +43,8 @@ struct AgentSplitButton: View {
                 action()
             } label: {
                 title.text
-                    .padding(.leading, look == .dialog ? 12 : 8)
-                    .padding(.trailing, look == .dialog ? 10 : 8)
+                    // A dialog's other buttons have 12 points.
+                    .padding(.horizontal, look == .dialog ? 12 : BoxRow.wordPadding)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -50,19 +53,7 @@ struct AgentSplitButton: View {
             Rectangle()
                 .fill(SettingsColors.line)
                 .frame(width: 1)
-            Button {
-                isChoosing.toggle()
-            } label: {
-                Icon.dropdown.image
-                    .font(.system(size: 11 / 1.128, weight: .medium))
-                    .foregroundStyle(DialogColors.note)
-                    .padding(.horizontal, look == .dialog ? 7 : 5)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .opensOnPress($isChoosing)
-            .help("Choose an Agent")
-            .accessibilityLabel("Choose an Agent")
+            AgentMarkButton(agent: agent, isEnabled: isEnabled, isChoosing: $isChoosing)
         }
         .buttonStyle(AgentSplitPartStyle())
         .font(look == .dialog ? .system(size: 13, weight: .medium) : .system(size: 12))
@@ -82,7 +73,7 @@ struct AgentSplitButton: View {
         .fixedSize()
         // A card under the whole button, as Describe's is over it (decision
         // 139), on a dialog's sheet too. A press on either half while it's
-        // open is the button's: the chevron closes it, and the other half
+        // open is the button's: the icon closes it, and the other half
         // runs what was picked.
         .cardPopover(isPresented: $isChoosing) {
             if let agents {
@@ -107,6 +98,45 @@ struct AgentSplitButton: View {
     /// the popover in a dialog leaves the agents' pages out of its ⋯ menus.
     private var opensSettings: Bool {
         look == .header
+    }
+}
+
+/// What's after the thin line in a button that runs an agent: the agent's
+/// icon, which says who a click on the words asks, and opens the choice of
+/// another (decision 192).
+struct AgentMarkButton: View {
+    let agent: NamedAgent
+    var isEnabled = true
+    @Binding var isChoosing: Bool
+    @State private var isHovering = false
+
+    var body: some View {
+        let isLit = isEnabled && (isHovering || isChoosing)
+        Button {
+            isChoosing.toggle()
+        } label: {
+            Group {
+                if let icon = agent.icon {
+                    BoxRow.icon(icon)
+                        .foregroundStyle(isLit ? Color.primary : DialogColors.note)
+                        .accessibilityHidden(true)
+                } else {
+                    // A custom agent has no icon, and the words name it.
+                    BoxRow.chevron
+                }
+            }
+            .padding(.horizontal, BoxRow.markPadding)
+            .frame(maxHeight: .infinity)
+            // Darker than the rest of the button, since nothing else says
+            // that a click here does something of its own.
+            .background(isLit ? Palette.buttonHover : .clear)
+            .contentShape(Rectangle())
+        }
+        .opensOnPress($isChoosing)
+        .disabled(!isEnabled)
+        .onHover { isHovering = $0 }
+        .help("Choose an Agent")
+        .accessibilityLabel("Choose an Agent")
     }
 }
 

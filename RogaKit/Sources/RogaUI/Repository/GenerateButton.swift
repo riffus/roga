@@ -34,8 +34,6 @@ struct GenerateButton<Choices: View>: View {
     let generate: () -> Void
     @ViewBuilder let choices: () -> Choices
     @State private var isHovering: Bool
-    /// Whether the pointer is over the agent's icon.
-    @State private var isHoveringAgent = false
 
     /// - Parameter isHovering: Whether it starts out with the pointer over it,
     ///   for pictures of it.
@@ -88,22 +86,7 @@ struct GenerateButton<Choices: View>: View {
                 Rectangle()
                     .fill(isRaised ? SettingsColors.line : .clear)
                     .frame(width: 1)
-                Button {
-                    isChoosing.toggle()
-                } label: {
-                    agentMark
-                        .padding(.horizontal, BoxRow.markPadding)
-                        .frame(maxHeight: .infinity)
-                        // Darker than the rest of the button, since nothing else
-                        // says that a click here does something of its own.
-                        .background(isEnabled && (isHoveringAgent || isChoosing) ? Palette.buttonHover : .clear)
-                        .contentShape(Rectangle())
-                }
-                .opensOnPress($isChoosing)
-                .disabled(!isEnabled)
-                .onHover { isHoveringAgent = $0 }
-                .help("Choose an Agent")
-                .accessibilityLabel("Choose an Agent")
+                AgentMarkButton(agent: agent, isEnabled: isEnabled, isChoosing: $isChoosing)
             }
         }
         .buttonStyle(BoxToolStyle())
@@ -120,21 +103,9 @@ struct GenerateButton<Choices: View>: View {
         // A card, as the branch row's popovers are (decision 139), over the
         // whole button and lined up with it, since the message box is near
         // the window's bottom. A press on either half while it's open is the
-        // button's: the chevron closes it, and Describe runs what was picked.
+        // button's: the icon closes it, and Describe runs what was picked.
         .cardPopover(isPresented: $isChoosing, placement: .above) {
             choices()
-        }
-    }
-
-    /// The agent's icon, or a chevron for a custom agent, which has none and is
-    /// named beside it.
-    @ViewBuilder private var agentMark: some View {
-        if let icon = agent.icon {
-            BoxRow.icon(icon)
-                .foregroundStyle(isEnabled && (isHoveringAgent || isChoosing) ? Color.primary : DialogColors.note)
-                .accessibilityHidden(true)
-        } else {
-            BoxRow.chevron
         }
     }
 }
@@ -149,9 +120,9 @@ extension GenerateButton {
     /// Short of room, it doesn't say All either, which Commit beside it does.
     static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describesAll: Bool = false, describes: Bool = false) -> AgentWords {
         if rewrites, !describes { return AgentWords(icons: [], words: "Rewrite", spoken: "Rewrite with \(agent.shortName)") }
-        let word = describesAll && !describes ? "Describe All" : "Describe"
-        let named = "\(word) with \(agent.shortName)"
-        return AgentWords(icons: [], words: isCompact ? "Describe" : agent.icon == nil ? named : word, spoken: named)
+        var title = AgentWords(button: describesAll && !describes ? "Describe All" : "Describe", running: agent)
+        if isCompact { title.words = "Describe" }
+        return title
     }
 
     /// How wide the button is with those words: the words, and unless they're

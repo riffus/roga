@@ -73,6 +73,14 @@ struct AgentWords: Equatable {
         self.init(icon: agent.icon, words: agent.icon == nil ? named : words, spoken: named)
     }
 
+    /// What a button that runs an agent says. The agent's icon is after the
+    /// words, in a part of its own (decision 192), and an agent that has none
+    /// is named in them.
+    init(button words: String, running agent: NamedAgent) {
+        let named = "\(words) with \(agent.shortName)"
+        self.init(icons: [], words: agent.icon == nil ? named : words, spoken: named)
+    }
+
     /// The first icon, for words about one agent.
     var icon: Icon? {
         icons.first

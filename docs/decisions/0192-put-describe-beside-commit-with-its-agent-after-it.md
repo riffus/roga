@@ -16,7 +16,11 @@ With nothing staged, Describe reads every change, because Commit then takes ever
 
 **The agent's icon takes the chevron's place.** A click on the word runs the agent, and a click on the icon opens the popover for choosing another. So the icon that says which agent it is is also what changes it. It has a darker gray than the rest of the button under the pointer, since without a chevron nothing else says it does something of its own. A custom agent has no icon, so it's still named in the words and keeps the chevron.
 
+**Describe and Commit have the same room inside:** 11 points on either side of the words and 7 on either side of what's after the line. Describe had less at first, so the two looked uneven side by side.
+
 **With nothing staged it says Describe All,** beside Stage All and Commit. The rule stays what it was: Describe reads what Commit would take. With some files staged it says only Describe, as Commit then says how many files it's for. Rewrite says Rewrite either way.
+
+**Resolve and Fix have the agent last too,** and so does Try Again after a fix that failed, which didn't show the agent before. They kept the icon before the word and a chevron after it at first, but then the same icon was something to read on one button and something to press on another. They keep their orange line all the time, since each stands alone in a file's row or a dialog. The plain Try Again in a note about a failure only runs the same agent again, so it has no icon.
 
 **Short of room, the icon goes and the word stays.** It was the other way around, but an icon alone would now leave nothing that describes. It's the last thing the row gives up, since an agent can then be chosen only from Changes > Describe With. After that, Describe and Commit go onto a second line together, with room for all their words again.
 
@@ -29,5 +33,4 @@ With nothing staged, Describe reads every change, because Commit then takes ever
 
 ## Consequences
 
-- Resolve and Fix, the other buttons that run an agent, still have the icon before the word and a chevron after it. They stand alone in a header or a dialog, where the chevron is what says there's a choice.
 - The button is narrower than it was, by the chevron. Without its icon it's wider than the icon and chevron alone were, so in a panel about 320 points wide Commit goes onto a second line sooner.

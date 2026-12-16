@@ -278,12 +278,13 @@ struct DiffPanel: View {
         return (setup, conflicts.left)
     }
 
-    /// Resolve after Claude's icon, or whichever agent Describe runs
-    /// (decisions 60 and 160).
+    /// Resolve, with the icon of the agent that Describe runs after it
+    /// (decisions 60, 160 and 192).
     @ViewBuilder private func agentButton(_ changes: SelectedChanges, setup: GenerationSetup, left: Int) -> some View {
         if let worktree {
             AgentSplitButton(
                 title: Self.resolveTitle(setup.named),
+                agent: setup.named,
                 look: .header,
                 choice: AgentChoice(job: .resolve, worktree: worktree),
                 help: Self.agentHelp(setup, worktree: worktree, left: left, squashingInto: changes.isJJWorkspace ? changes.jjFixTarget() : nil)
@@ -295,7 +296,7 @@ struct DiffPanel: View {
 
     /// What the button that asks an agent to resolve the conflicts says.
     static func resolveTitle(_ agent: NamedAgent) -> AgentWords {
-        AgentWords(agent, "Resolve", named: "Resolve with \(agent.shortName)")
+        AgentWords(button: "Resolve", running: agent)
     }
 
     /// What asking an agent does, and the exact command, as decision 29 asks.

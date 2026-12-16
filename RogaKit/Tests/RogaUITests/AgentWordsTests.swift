@@ -33,6 +33,14 @@ struct AgentWordsTests {
         #expect(words.spoken == "Describe with Ollama")
     }
 
+    /// On a button the agent's icon has a part of its own after the words
+    /// (decision 192), so they leave it out, and name an agent that has none.
+    @Test func aButtonsWordsLeaveTheIconOut() {
+        #expect(AgentWords(button: "Resolve", running: .claude) == AgentWords(icons: [], words: "Resolve", spoken: "Resolve with Claude"))
+        #expect(AgentWords(button: "Fix", running: ollama) == AgentWords(icons: [], words: "Fix with Ollama", spoken: "Fix with Ollama"))
+        #expect(DiffPanel.resolveTitle(.codex).spoken == "Resolve with Codex")
+    }
+
     /// An icon with words is about as wide as a space and the icon's grid
     /// more than the words, and one alone is only as wide as the grid.
     @Test func theIconTakesRoomBesideTheWords() {

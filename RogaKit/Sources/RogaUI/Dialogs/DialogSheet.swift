@@ -346,9 +346,9 @@ struct DialogActionButton: View {
     @State private var isHovering = false
 
     var body: some View {
-        if button.kind == .agent, let choice = button.agentChoice {
-            // Its chevron opens the agent popover (decision 91).
-            AgentSplitButton(title: button.words, look: .dialog, choice: choice, isEnabled: button.isEnabled, action: button.action)
+        if button.kind == .agent, let agent = button.agent, let choice = button.agentChoice {
+            // The agent's icon opens the agent popover (decisions 91 and 192).
+            AgentSplitButton(title: button.words, agent: agent, look: .dialog, choice: choice, isEnabled: button.isEnabled, action: button.action)
         } else {
             switch button.kind {
             case .secondary, .partlyDestructive, .agent:

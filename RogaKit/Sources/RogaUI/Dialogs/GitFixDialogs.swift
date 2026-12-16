@@ -34,24 +34,12 @@ extension GitFixModel {
         }
     }
 
-    /// A button that asks `setup`'s agent again, with the chevron that picks
-    /// another agent first.
-    private func askAgainButton(_ title: AgentWords, with setup: GenerationSetup) -> DialogButton {
-        DialogButton(
-            title: title.words,
-            kind: .agent,
-            agentChoice: AgentChoice(job: .fix, worktree: worktree),
-            icon: title.icon,
-            spoken: title.spoken
-        ) { [weak self] in
+    /// A button that asks `setup`'s agent again, with the agent's icon, which
+    /// picks another one first.
+    private func askAgainButton(_ words: String, with setup: GenerationSetup) -> DialogButton {
+        .agent(words, setup.named, choice: AgentChoice(job: .fix, worktree: worktree)) { [weak self] in
             self?.askAgain(with: setup)
         }
-    }
-
-    /// What the button that asks an agent for a fix says: Fix after the
-    /// agent's icon (decision 161).
-    static func fixTitle(_ agent: NamedAgent) -> AgentWords {
-        AgentWords(agent, "Fix", named: "Fix with \(agent.shortName)")
     }
 
     private func asking(_ kind: NamedAgent, program: ProgramCommand, showsPath: Bool) -> DialogContent {
@@ -152,7 +140,7 @@ extension GitFixModel {
         sentences.append("Git output is shown below.")
         // The agent often gets it right once it has seen what git said, and
         // another agent might.
-        let askAgain = again.map { askAgainButton(Self.fixTitle($0.named), with: $0) }
+        let askAgain = again.map { askAgainButton("Fix", with: $0) }
         return DialogContent(
             id: "gitFix-finished",
             title: count == 1 ? "git refused the command" : "The commands stopped partway",
@@ -166,8 +154,8 @@ extension GitFixModel {
     private func failure(_ kind: NamedAgent, message: String, output: String?, again: GenerationSetup?) -> DialogContent {
         let close = { [weak self] in self?.dismiss(); return () }
         // Another agent, or a bigger model, is often what an agent that
-        // couldn't answer needs, and its chevron picks one.
-        let tryAgain = again.map { askAgainButton(AgentWords("Try Again"), with: $0) }
+        // couldn't answer needs, and the agent's icon picks one.
+        let tryAgain = again.map { askAgainButton("Try Again", with: $0) }
         let title = AgentWords(kind, "Couldn't suggest a fix", named: "\(kind.name) couldn't suggest a fix")
         return DialogContent(
             id: "gitFix-failed",
@@ -191,7 +179,7 @@ extension GitFixModel {
 /// changes its window's height to fit each step, which no other dialog needs.
 struct GitFixSheet: View {
     let model: GitFixModel
-    /// Whose agent asking again asks, which a chevron can change while the
+    /// Whose agent asking again asks, which the button's icon can change while the
     /// sheet shows.
     let agents: AgentProvider?
     /// The dialog as it was shown, for while the sheet closes and it's gone.
