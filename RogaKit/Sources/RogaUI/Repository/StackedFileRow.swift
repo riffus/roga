@@ -360,8 +360,11 @@ extension Palette {
     static let selectedBand = gray(light: 0.905, dark: 0.235)
 }
 
-/// The check that stages a file, or every file (decision 189): empty, filled with
-/// a check, or filled with a line for a file that's partly staged.
+/// The check that stages a file, or every file (decision 189): an empty box, one
+/// with a check, or one with a line for a file that's partly staged. The check and
+/// the line have Commit's orange, since they mark what Commit takes, and so does
+/// the outline once all of the file is staged. Under the pointer the box has a pale
+/// fill of it, since the rest of the row does something else (decision 191).
 struct FileCheckBox: View {
     let check: StackedFiles.Check
     /// What a click does, for its tooltip.
@@ -370,6 +373,7 @@ struct FileCheckBox: View {
     let label: String
     var shortcut: String? = RepositoryCommands.stageShortcut.symbols
     let toggle: () -> Void
+    @State private var isHovering = false
 
     private static let shape = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
 
@@ -380,6 +384,7 @@ struct FileCheckBox: View {
                 // Easier to hit than it looks.
                 .padding(.vertical, 6)
                 .contentShape(Rectangle().inset(by: -4))
+                .onHover { isHovering = $0 }
         }
         .buttonStyle(.plain)
         .disabled(check == .unavailable)
@@ -391,27 +396,30 @@ struct FileCheckBox: View {
     @ViewBuilder private var mark: some View {
         switch check {
         case .off:
-            Self.shape
-                .fill(Palette.surface)
-                .overlay { Self.shape.strokeBorder(Self.outline, lineWidth: 1.25) }
+            box(outline: Self.outline)
         case .on:
-            filled(.check)
+            box(outline: Palette.action)
+                .overlay { inside(.check) }
         case .partly:
-            filled(.minus)
+            box(outline: Self.outline)
+                .overlay { inside(.minus) }
         case .unavailable:
             Self.shape
                 .strokeBorder(Self.outline, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
         }
     }
 
-    private func filled(_ icon: Icon) -> some View {
+    private func box(outline: Color) -> some View {
         Self.shape
-            .fill(Palette.ink)
-            .overlay {
-                icon.image
-                    .font(.system(size: 10.5, weight: .black))
-                    .foregroundStyle(Palette.onInk)
-            }
+            .fill(Palette.surface)
+            .overlay { Self.shape.fill(isHovering ? Palette.actionHover : .clear) }
+            .overlay { Self.shape.strokeBorder(outline, lineWidth: 1.25) }
+    }
+
+    private func inside(_ icon: Icon) -> some View {
+        icon.image
+            .font(.system(size: 9, weight: .black))
+            .foregroundStyle(Palette.action)
     }
 
     private static let outline = Palette.gray(light: 0.72, dark: 0.42)

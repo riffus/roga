@@ -878,7 +878,7 @@
     "overview": "Roga's window works like a signal box beside the tracks. The room itself is calm and gray, and the person in it reads the lines and pulls the levers. The commit graph's lanes are the lines, drawn in the colors of the chosen theme. Ember Orange is the lever: it appears only on what a click would run right now. Everything else, from the sidebar to the panels and dialogs, stays in neutral grays separated by one-point lines, so that history, branches and diffs are the loudest things on screen.\n\nThe mood is calm, exact and native. It is calm because gray carries the work and very little moves, and nothing moves at rest. It is exact because every color stands for something in Git, and the same thing is drawn the same way wherever it appears, as with the current branch's green or the orange line on an agent's button. It is native because Roga is built on SwiftUI and AppKit with the system font, standard menus and windows, and it follows the Mac's light and dark appearance, its Reduce Motion setting and its accent color for keyboard focus. Where Roga draws its own parts, such as the graph, the badges and the hunk bands, they still behave the way Mac controls do.\n\nThe house on chicken legs is the one character in the room. It pushes, heaves and drops on a thread while Git works, and its windows light up while an agent works. It stands still under Reduce Motion, and Settings can turn it off.",
     "keyCharacteristics": [
       "Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window.",
-      "One action color, Ember Orange, used only where a click runs something now.",
+      "One action color, Ember Orange, used only where a click runs something now and on the checks of the files Commit would take.",
       "Meaning colors for Git (lanes, branches, what was added or removed, conflict sides) come from the chosen theme, Monokai or Xcode, in both appearances.",
       "The system font at explicit Mac point sizes, with 13 as the body size, and SF Mono for anything typed.",
       "Controls stay quiet until the pointer reaches them, then answer with a gray fill.",
@@ -887,7 +887,7 @@
     "rules": [
       {
         "name": "The Lever Rule",
-        "body": "Ember Orange means a click would run something right now. When a branch is both ahead and behind, its push arrow stays gray because Git would reject the push. Orange is never decoration, never a lane color, and never a way to highlight.",
+        "body": "Ember Orange means a click would run something right now. When a branch is both ahead and behind, its push arrow stays gray because Git would reject the push. The one mark that has it without being pressed to run something is the check of a staged file, because it's what Commit would take (decision 191). Orange is never decoration, never a lane color, and never a way to highlight.",
         "section": "colors"
       },
       {
@@ -927,7 +927,7 @@
       }
     ],
     "dos": [
-      "Do use Ember Orange (`#C94402`, or `#F0813F` for text and lines in dark mode) only for what a click would run right now, and fill run buttons with the light value in both appearances.",
+      "Do use Ember Orange (`#C94402`, or `#F0813F` for text and lines in dark mode) only for what a click would run right now and for the check of a staged file, and fill run buttons with the light value in both appearances.",
       "Do separate sections with a one-point Separator Gray line or a step of gray.",
       "Do show hover and selection with the shared fills: 7.5% for a row under the pointer, 11% for a selected row, 10% (15% in dark) for a button under the pointer and 13% (20% in dark) for a pressed one.",
       "Do take every color that means something in Git from the active theme through `ThemeColors`, and check it in Monokai and Xcode, in light and dark.",

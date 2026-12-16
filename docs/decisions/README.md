@@ -196,5 +196,6 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [186](0186-describe-the-changes-staged-or-not.md) | Describe the changes, staged or not | Accepted |
 | [187](0187-count-only-the-agents-that-need-someone-in-the-title-row.md) | Count only the agents that need someone in the title row | The branch put after the repository's name in a wide window by [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) |
 | [188](0188-a-worktree-with-no-changes-shows-only-a-busy-agent.md) | A worktree with no changes shows only a busy agent | Accepted |
-| [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) | Show every changed file in one scroll under the message | Accepted |
+| [189](0189-show-every-changed-file-in-one-scroll-under-the-message.md) | Show every changed file in one scroll under the message | How its checks look changed by [191](0191-draw-a-staged-files-check-in-commits-orange.md) |
 | [190](0190-dash-the-graph-down-from-what-isnt-pushed.md) | Dash the graph down from what isn't pushed | Accepted |
+| [191](0191-draw-a-staged-files-check-in-commits-orange.md) | Draw a staged file's check in Commit's orange | Accepted |
