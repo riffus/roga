@@ -24,6 +24,8 @@ Claude's and Codex's apps show changes as one scroll: each file is a row that op
 
 **A few files start folded:** the ones that are staged, deleted, or change more than 500 lines. Each says how many lines that is. Clicking the row opens it.
 
+**Fold Every File lasts.** The button folds every file of what's selected, and the files of whatever is selected next start folded too, in every window and after Roga opens again. Open Every File goes back to the few above. At first a press lasted only until another commit was selected, so going through commits by their files took a press on each one. It isn't in Settings, because the button already says which way it is, as Side by Side does. Opening or folding one file is only for the commit it's in, and in a file's history that file still opens.
+
 **Side by side is a switch in the row of buttons,** kept for every window. Both sides scroll together.
 
 **The count opens the list of files.** It's a card with a filter and the same checks, as a tree or a list. A click on a file goes to it in the scroll. Files start as a tree now, in every panel, because the scroll already has them in a list.

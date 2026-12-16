@@ -79,6 +79,11 @@ final class StackedFiles {
     /// The files that someone folded or opened, and what their check said then:
     /// checking a file folds it, whatever it was before.
     private var folds: [Key: (isOpen: Bool, check: Check?)] = [:]
+    /// Whether every file starts folded, because the last press of the button for
+    /// all of them folded them. It's read as something else is selected, so that a
+    /// press in one window doesn't fold what's being read in another.
+    private var startsFolded = false
+    @ObservationIgnored var defaults = UserDefaults.standard
     /// The files that show whole, rather than as the setting has it.
     private(set) var wholeFiles: Set<Key> = []
 
@@ -281,6 +286,7 @@ final class StackedFiles {
             openGaps = [:]
             wholePatches = [:]
             folds = [:]
+            startsFolded = defaults.bool(forKey: DiffSettings.startsFolded)
             wholeFiles = []
             heights = [:]
             extraHeights = [:]
@@ -305,14 +311,17 @@ final class StackedFiles {
                 following.removeValue(forKey: key)?.cancel()
             }
         }
+        // The file whose history this is from opens however the others start.
+        let followedKey = isNew ? selectedKey.flatMap { key in
+            key.path == (changes.isSelected ? changes.preferredPath : commit.preferredPath) ? key : nil
+        } : nil
+        if startsFolded, let followedKey, let row = row(followedKey) { folds[followedKey] = (isOpenUnlessFolded(row), row.check) }
         if isNew || readsAgain { read() }
         place(fromStart: isNew)
         stack.prepareAgain()
         // Rows that say something else about the same file.
         stack.refill()
-        if isNew, let key = selectedKey, let path = changes.isSelected ? changes.preferredPath : commit.preferredPath, key.path == path {
-            stack.scroll(to: key)
-        }
+        if let followedKey { stack.scroll(to: followedKey) }
         if !selectedFile.findText.isEmpty { search(for: selectedFile.findText, keepsPlace: !isNew) }
     }
 
@@ -323,10 +332,16 @@ final class StackedFiles {
         return indexes[key].flatMap { rows.indices.contains($0) && rows[$0].key == key ? rows[$0] : nil }
     }
 
-    /// Whether a file's diff shows under its row. What's staged is done with, so
-    /// it's folded, and so are files that are gone and the longest ones.
+    /// Whether a file's diff shows under its row.
     func isOpen(_ row: Row) -> Bool {
         if let fold = folds[row.key], fold.check == row.check { return fold.isOpen }
+        return !startsFolded && isOpenUnlessFolded(row)
+    }
+
+    /// Whether a file starts open while they don't all start folded. What's staged
+    /// is done with, so it's folded, and so are files that are gone and the longest
+    /// ones.
+    private func isOpenUnlessFolded(_ row: Row) -> Bool {
         if row.check == .on || row.file.status == .deleted { return false }
         return row.file.changedLines <= Self.longest
     }
@@ -339,7 +354,11 @@ final class StackedFiles {
 
     var areAllOpen: Bool { rows.allSatisfy(isOpen) }
 
+    /// Folds or opens every file, and has the files of whatever is selected next
+    /// start that way. Opening them all opens the longest ones only here.
     func setAllOpen(_ isOpen: Bool) {
+        startsFolded = !isOpen
+        defaults.set(startsFolded, forKey: DiffSettings.startsFolded)
         for row in rows { folds[row.key] = (isOpen, row.check) }
         place()
     }

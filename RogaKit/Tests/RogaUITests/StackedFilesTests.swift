@@ -295,4 +295,67 @@ extension DiscardTests {
         await work.selectedFile.loading?.value
         #expect(work.selectedFile.shownPatch != nil)
     }
+
+    @Test func foldingEveryFileLastsForWhatsSelectedNext() async throws {
+        let name = "StackedFilesTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let work = try await worktree()
+        let files = work.model.stackedFiles
+        files.defaults = defaults
+        try work.write("second\n", to: "b.txt")
+        try FileManager.default.removeItem(atPath: work.path + "/src/d.txt")
+        try await work.git("commit", "--quiet", "--all", "--message=Second")
+        try work.write("changed\n", to: "a.txt")
+        try work.write("changed\n", to: "src/c.txt")
+        await work.open()
+        await showStack(of: work)
+        func select(_ row: Int) async {
+            work.model.selectRow(row)
+            await work.model.selectedCommit.loading?.value
+            files.follow()
+        }
+        let (changes, second, first) = (0, 1, 2)
+
+        // Folding one file is only for what's selected.
+        files.toggleOpen(StackedFiles.Key(path: "a.txt"))
+        await select(first)
+        #expect(files.rows.map(files.isOpen) == [true, true, true, true])
+
+        files.setAllOpen(false)
+        #expect(files.rows.map(files.isOpen) == [false, false, false, false])
+        await select(second)
+        #expect(files.rows.map(\.file.path) == ["b.txt", "src/d.txt"])
+        #expect(files.rows.map(files.isOpen) == [false, false])
+        await select(changes)
+        #expect(files.rows.map(files.isOpen) == [false, false])
+
+        // So does opening them, other than the ones that always start folded.
+        await select(second)
+        files.setAllOpen(true)
+        #expect(files.rows.map(files.isOpen) == [true, true])
+        await select(first)
+        #expect(files.rows.map(files.isOpen) == [true, true, true, true])
+        await select(second)
+        #expect(files.rows.map(files.isOpen) == [true, false])
+    }
+
+    @Test func aFileWhoseHistoryShowsOpensWhileTheOthersStartFolded() async throws {
+        let name = "StackedFilesTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: DiffSettings.startsFolded)
+        let work = try await worktree()
+        let files = work.model.stackedFiles
+        files.defaults = defaults
+        work.selectedFile.stack = files
+        files.stack.scrollView.frame = NSRect(x: 0, y: 0, width: 700, height: 900)
+        await work.model.appear()
+        work.model.showHistory(ofFile: "b.txt", showing: .diff)
+        await work.model.fileScope?.loading?.value
+        await work.model.selectedCommit.loading?.value
+        files.follow()
+        #expect(files.rows.map(\.file.path) == ["a.txt", "b.txt", "src/c.txt", "src/d.txt"])
+        #expect(files.rows.map(files.isOpen) == [false, true, false, false])
+    }
 }
