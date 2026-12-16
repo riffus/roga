@@ -192,7 +192,9 @@ struct DiffStackControllerTests {
         let sides = stack.controllers(for: 0)
         #expect(sides.count == 2)
         #expect(sides.map { $0.scrollView.contentView.bounds.minY } == [1_000, 1_000])
-        #expect(sides[0].view.frame.width + sides[1].view.frame.width == 499)
+        // All but the line between them. A Mac with no trackpad has a scroll bar
+        // that takes some of the 500 points.
+        #expect(sides[0].view.frame.width + sides[1].view.frame.width == stack.scrollView.contentSize.width - 1)
         sides[0].scrollView.contentView.scroll(to: NSPoint(x: 0, y: 1_100))
         #expect(scrolled(stack) == 1_100)
         #expect(sides.map { $0.scrollView.contentView.bounds.minY } == [1_100, 1_100])
