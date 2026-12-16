@@ -184,12 +184,6 @@ extension RepositoryModel {
         return path == self.worktree ? withOwnState(worktree) : worktree
     }
 
-    /// What's known about a worktree that has a row. This one's can be there
-    /// before the window has said anything about the worktrees.
-    private func liveWorktreeOrOwn(_ path: String) -> LiveWorktree {
-        liveWorktree(path) ?? withOwnState(LiveWorktree(facts: WorktreeFacts(worktree: Worktree(path: path))))
-    }
-
     private func withOwnState(_ worktree: LiveWorktree) -> LiveWorktree {
         var worktree = worktree
         worktree.facts.uncommittedFiles = uncommittedFiles
@@ -248,12 +242,10 @@ extension RepositoryModel {
     /// Draws the rows' lines again, for a history that has changed or for
     /// other rows.
     func redrawTopRows() {
-        let worktrees = topRows.compactMap(\.worktree)
         topLines = history.map { history in
             WorkingTreeLines(
                 layout: history.lanes,
-                heads: worktrees.map { path in headPosition(of: path, in: history) },
-                dashed: Set(worktrees.indices.filter { !liveWorktreeOrOwn(worktrees[$0]).hasNoChanges }),
+                heads: topRows.compactMap(\.worktree).map { path in headPosition(of: path, in: history) },
                 plainRows: topRows.count { $0.worktree == nil }
             )
         } ?? WorkingTreeLines()
@@ -304,7 +296,7 @@ extension RepositoryModel {
         let lanes = fileScope == nil ? (topLines.topRows.indices.contains(row) ? topLines.topRows[row] : nil) : fileWorkingTreeLanes
         guard let path = topRows[row].worktree else { return foldRowContent(topRows[row], lanes: lanes) }
         let isOwn = path == worktree
-        let shown = liveWorktreeOrOwn(path)
+        let shown = liveWorktree(path) ?? withOwnState(LiveWorktree(facts: WorktreeFacts(worktree: Worktree(path: path))))
         var content = if let workspace = jjWorkspace(at: path) {
             workingCopyContent(workspace, of: shown, isOwn: isOwn)
         } else {
@@ -312,7 +304,9 @@ extension RepositoryModel {
         }
         content.lanes = lanes
         content.isWorkingTree = true
-        content.hasNoChanges = shown.hasNoChanges
+        // A jj workspace's working copy is a change even with no files in it,
+        // so its dot stays hollow.
+        content.hasNoChanges = shown.facts.uncommittedFiles == 0 && shown.facts.statusFailure == nil && shown.facts.worktree.jjWorkspace == nil
         content.isLit = isOwn && isUncommittedRowLit
         if shown.facts.isDeleting {
             content.subject = "Deleting…"
@@ -451,13 +445,6 @@ private extension LiveWorktree {
         /// Whether a view after that shows what an agent says, which changes
         /// without the row.
         var hasWords: Bool
-    }
-
-    /// Whether nothing in the worktree is uncommitted, so that its row's dot is
-    /// the smaller, filled one and its line isn't dashed. A jj workspace's
-    /// working copy is a change even with no files in it.
-    var hasNoChanges: Bool {
-        facts.uncommittedFiles == 0 && facts.statusFailure == nil && facts.worktree.jjWorkspace == nil
     }
 
     var drawn: Drawn {

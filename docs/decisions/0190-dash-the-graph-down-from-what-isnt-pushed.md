@@ -10,7 +10,7 @@ History showed what isn't pushed only by where the badges are: the branch's is a
 
 **A commit that no remote has sends a dashed line down to its parents.** The dashes stop at the first commit a remote has, so the solid part of the graph is what's on a remote and the dashed part is what's only here. It goes for every branch, not only the one that's checked out.
 
-**The line down from uncommitted changes is dashed too,** in every worktree's row that has some. They're a step further from being pushed, and their hollow dot still tells them from a commit. A worktree whose row is there only for its agent, with nothing uncommitted, keeps its small filled dot and a solid line.
+**The line down from a worktree's row is dashed too,** whether the row is there for uncommitted changes or only for an agent. Neither is a commit, so no remote has it. The row's dot still says whether anything is uncommitted: it's hollow when something is, and small and filled when nothing is.
 
 **A commit is pushed when any remote's branch leads to it,** whatever the branch is called and whichever remote that is. So a topic that was merged on the remote isn't dashed, though its own branch was never pushed. A tag doesn't count, since git doesn't say which tags a remote has.
 
@@ -23,6 +23,7 @@ History showed what isn't pushed only by where the badges are: the branch's is a
 - **Dashing only the checked-out branch's commits,** as fading does for the ones it's missing. Work that's only on this Mac is worth seeing wherever it is, and another worktree's branch is often an agent's.
 - **Hollow dots for the commits.** A hollow dot already says that a row isn't a commit.
 - **Going by the branch's upstream.** A branch without one, which is what most new branches are, would have shown nothing.
+- **A solid line from a worktree with nothing uncommitted,** which is how this was first built, since it has nothing to push. Next to a row with changes it looked like a mistake, and it said that a remote has something that isn't even a commit.
 
 ## Consequences
 

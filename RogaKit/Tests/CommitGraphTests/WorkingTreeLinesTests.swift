@@ -48,8 +48,8 @@ struct WorkingTreeLinesTests {
         let line = WorkingTreeLines(layout: layout, heads: [graph.position(of: id(2))])
         let column = layout.row(0).column
         let color = column % LaneLayout.colors
-        #expect(line.topRows[0] == LaneLayout.Row(column: column, color: color, lines: [Line(top: .commit, bottom: .column(column), color: color)]))
-        #expect(line.adding(to: layout.row(0), at: 0).lines.last == Line(top: .column(column), bottom: .commit, color: color))
+        #expect(line.topRows[0] == LaneLayout.Row(column: column, color: color, lines: [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)]))
+        #expect(line.adding(to: layout.row(0), at: 0).lines.last == Line(top: .column(column), bottom: .commit, color: color, isDashed: true))
         #expect(line.adding(to: layout.row(1), at: 1) == layout.row(1))
     }
 
@@ -66,14 +66,14 @@ struct WorkingTreeLinesTests {
         let color = column % LaneLayout.colors
         #expect(line.topRows[0].column == column)
         #expect(line.topRows[0].color == color)
-        #expect(line.topRows[0].lines == [Line(top: .commit, bottom: .column(column), color: color)])
+        #expect(line.topRows[0].lines == [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)])
         for row in 0..<headRow {
             #expect(!columnsAtTop(layout.row(row)).contains(column))
-            #expect(line.adding(to: layout.row(row), at: row).lines.last == Line(top: .column(column), bottom: .column(column), color: color))
+            #expect(line.adding(to: layout.row(row), at: row).lines.last == Line(top: .column(column), bottom: .column(column), color: color, isDashed: true))
         }
         let drawn = line.adding(to: layout.row(headRow), at: headRow)
         #expect(!columnsAtTop(layout.row(headRow)).contains(column))
-        #expect(drawn.lines.last == Line(top: .column(column), bottom: .commit, color: color))
+        #expect(drawn.lines.last == Line(top: .column(column), bottom: .commit, color: color, isDashed: true))
         #expect(line.adding(to: layout.row(headRow + 1), at: headRow + 1) == layout.row(headRow + 1))
     }
 
@@ -94,16 +94,16 @@ struct WorkingTreeLinesTests {
 
         let column = line.topRows[0].column
         let color = column % LaneLayout.colors
-        #expect(line.topRows[0].lines == [Line(top: .commit, bottom: .column(column), color: color)])
-        #expect(line.adding(to: layout.row(0), at: 0).lines.last == Line(top: .column(column), bottom: .column(column), color: color))
-        #expect(line.adding(to: layout.row(1), at: 1).lines.last == Line(top: .column(column), bottom: .cut(column), color: color))
+        #expect(line.topRows[0].lines == [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)])
+        #expect(line.adding(to: layout.row(0), at: 0).lines.last == Line(top: .column(column), bottom: .column(column), color: color, isDashed: true))
+        #expect(line.adding(to: layout.row(1), at: 1).lines.last == Line(top: .column(column), bottom: .cut(column), color: color, isDashed: true))
         #expect(line.adding(to: layout.row(2), at: 2) == layout.row(2))
         #expect(line.adding(to: layout.row(headRow - 3), at: headRow - 3) == layout.row(headRow - 3))
         // The end of the line keeps the color it started with.
         let end = layout.row(headRow - 1).width
-        #expect(line.adding(to: layout.row(headRow - 2), at: headRow - 2).lines.last == Line(top: .cut(end), bottom: .column(end), color: color))
-        #expect(line.adding(to: layout.row(headRow - 1), at: headRow - 1).lines.last == Line(top: .column(end), bottom: .column(end), color: color))
-        #expect(line.adding(to: layout.row(headRow), at: headRow).lines.last == Line(top: .column(end), bottom: .commit, color: color))
+        #expect(line.adding(to: layout.row(headRow - 2), at: headRow - 2).lines.last == Line(top: .cut(end), bottom: .column(end), color: color, isDashed: true))
+        #expect(line.adding(to: layout.row(headRow - 1), at: headRow - 1).lines.last == Line(top: .column(end), bottom: .column(end), color: color, isDashed: true))
+        #expect(line.adding(to: layout.row(headRow), at: headRow).lines.last == Line(top: .column(end), bottom: .commit, color: color, isDashed: true))
     }
 
     @Test func pointsDownWhenHeadIsntLaidOutYet() throws {
@@ -112,7 +112,7 @@ struct WorkingTreeLinesTests {
         #expect(!layout.rows.contains(head))
         let line = WorkingTreeLines(layout: layout, heads: [head])
         let column = line.topRows[0].column
-        #expect(line.adding(to: layout.row(1), at: 1).lines.last == Line(top: .column(column), bottom: .cut(column), color: column % LaneLayout.colors))
+        #expect(line.adding(to: layout.row(1), at: 1).lines.last == Line(top: .column(column), bottom: .cut(column), color: column % LaneLayout.colors, isDashed: true))
     }
 
     /// Checks that nothing in the graph touches anything it shouldn't: every
@@ -167,31 +167,19 @@ struct WorkingTreeLinesTests {
         }
     }
 
-    /// The first and the third worktree have changes, and the second doesn't.
-    @Test func dashesTheLinesOfSomeWorktrees() throws {
+    /// The commits' own lines stay as they are.
+    @Test func dashesEveryWorktreesLine() throws {
         let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
         let (layout, graph) = try layout(parents, tips: [2, 4, 6])
-        let heads = [4, 2, 6].map { graph.position(of: id($0)) }
-        let plain = WorkingTreeLines(layout: layout, heads: heads)
-        let dashed = WorkingTreeLines(layout: layout, heads: heads, dashed: [0, 2])
-        for (worktree, head) in heads.enumerated() {
-            let isDashed = worktree != 1
-            let column = dashed.topRows[worktree].column
-            #expect(dashed.topRows[worktree].lines.filter { $0.top == .commit }.map(\.isDashed) == [isDashed])
-            let headRow = try #require(layout.row(of: head!))
-            for row in 0...headRow {
-                let added = dashed.adding(to: layout.row(row), at: row).lines.dropFirst(layout.row(row).lines.count)
-                #expect(added.filter { $0.top == .column(column) }.map(\.isDashed) == [isDashed])
-            }
+        let lines = WorkingTreeLines(layout: layout, heads: [4, 2, 6].map { graph.position(of: id($0)) }, plainRows: 1)
+        #expect(lines.topRows.allSatisfy { $0.lines.allSatisfy { $0.isDashed } })
+        for row in 0..<layout.count {
+            let own = layout.row(row).lines
+            let drawn = lines.adding(to: layout.row(row), at: row).lines
+            #expect(Array(drawn.prefix(own.count)) == own)
+            #expect(own.allSatisfy { !$0.isDashed })
+            #expect(drawn.dropFirst(own.count).allSatisfy { $0.isDashed })
         }
-        // The lines are where they'd be anyway.
-        func undashed(_ row: LaneLayout.Row) -> LaneLayout.Row {
-            var row = row
-            for index in row.lines.indices { row.lines[index].isDashed = false }
-            return row
-        }
-        #expect(dashed.topRows.map(undashed) == plain.topRows)
-        #expect((0..<layout.count).allSatisfy { undashed(dashed.adding(to: layout.row($0), at: $0)) == plain.adding(to: layout.row($0), at: $0) })
     }
 
     @Test func worktreesOnOneCommitHaveALineEach() throws {

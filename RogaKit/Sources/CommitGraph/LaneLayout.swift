@@ -54,8 +54,8 @@ public struct LaneLayout: Sendable {
         /// that the checked-out branch is missing. `CommitLines` says which are.
         public var isFaded: Bool
         /// Whether the line is drawn dashed, because it leads down from a commit
-        /// that no remote has, which `CommitLines` says too, or from a worktree
-        /// with changes that aren't committed.
+        /// that no remote has, which `CommitLines` says too, or from a
+        /// worktree's row, which isn't a commit.
         public var isDashed: Bool
 
         public init(top: End, bottom: End, color: Int = 0, isFaded: Bool = false, isDashed: Bool = false) {
