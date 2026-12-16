@@ -166,8 +166,8 @@ final class StackedFiles {
         self.commit = commit
         stack.source = self
         stack.focusChanged = { [weak self] in self?.hasKeyboard = $0 }
-        // By then most of the message's Commit button has gone.
-        stack.leadFoot = 28
+        // By then half of the message's Commit button has gone.
+        stack.leadFoot = BoxRow.height / 2
         stack.barHeldChanged = { [weak self] in self?.isBarHeld = $0 }
         stack.keyPressed = { [weak self] in self?.handle($0) ?? false }
         changes.conflictsChanged = { [weak self] path in self?.readConflictsAgain(of: path) }

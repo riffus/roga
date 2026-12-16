@@ -44,10 +44,10 @@ The drawing above is a narrow window's. When the middle column is at least 677 p
 ┌────────────────────────────────────────────────────────┐
 │ ⌂ agents-demo ⌄ ┊ ⑂ main ⌄ ↑1 ⇣ ┊ ◌ 1           ≡  ☺  ⌕ │
 ├──────────────────────────┬─────────────────────────────┤
-│ ○ [main] 4 changed files │ ╭─────────────────────────╮ │
-│ │ ○ [agent/fix-login] ✻… │ │ Retry a failed feed     │ │
-│ ●  main  Update the ch…  │ │ New ⌄ ✻ Describe  Commit│ │
-│ ●  Add parser tests      │ ╰─────────────────────────╯ │
+│ ○ [main] 4 changed files │ Retry a failed feed         │
+│ │ ○ [agent/fix-login] ✻… │                             │
+│ ●  main  Update the ch…  │ New ⌄  ✻ Describe    Commit │
+│ ●  Add parser tests      ├─────────────────────────────┤
 │ ●  Read the config once  │ ⊟ 4 files +14 −5 ⌄  ◫ ⌕ ↗ ⋯ │
 │ ●  Split the importer    │ ☑ › M backoff.ts      +1 −1 │
 │                          │ ☐ ⌄ M ingest.ts       +4 −3 │

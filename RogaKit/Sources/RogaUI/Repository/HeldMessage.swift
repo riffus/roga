@@ -1,37 +1,8 @@
 import SwiftUI
 
-/// The message box at the top of the pane beside history, over the files it's
-/// about (decision 189), as a card with an outline. It scrolls away with them,
-/// and then the row over the files has how it begins, and Commit (`HeldMessage`).
-struct MessageCard: View {
-    let model: RepositoryModel
-
-    /// As round as the cards that open from its buttons.
-    private static let cornerRadius = CardPopoverMetrics.cornerRadius
-    /// The space around it.
-    private static let margin: CGFloat = 10
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        CommitBox(composer: model.composer, isCard: true) {
-            model.selectedChanges.askForFocus()
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .clipShape(shape)
-        .overlay { shape.strokeBorder(CardPopoverMetrics.line) }
-        .overlay {
-            // The light goes around the card while an agent writes in it, as it
-            // goes along the box's edge under the files (decision 68).
-            if model.composer.generator.isWriting {
-                AgentOutline(shape: .outline(cornerRadius: Self.cornerRadius), showsLine: false, isWorking: true)
-            }
-        }
-        .padding(Self.margin)
-    }
-}
-
-/// The message once its card has scrolled away: how it begins, and Commit. A
-/// click on the words goes back up to the card, with the keyboard in it.
+/// The message once its box has scrolled away, in the row over the files: how it
+/// begins, and Commit (decision 189). A click on the words goes back up to the
+/// box, with the keyboard in it.
 struct HeldMessage: View {
     let composer: CommitComposer
     /// Whether Commit says only its verb, where there's little room.

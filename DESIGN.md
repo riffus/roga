@@ -364,7 +364,7 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 
 ### Named Rules
 
-**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. The card that the message is on has only a line around it (decision 189). Settings, which has room to spare, separates its settings with space alone.
+**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. Settings, which has room to spare, separates its settings with space alone.
 
 **The Glow Is Not a Shadow Rule.** The soft glow around the front of an agent's light exists only while the light moves. It isn't used to lift anything.
 

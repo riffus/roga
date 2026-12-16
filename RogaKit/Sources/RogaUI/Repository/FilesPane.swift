@@ -194,7 +194,10 @@ private struct SelectionLead: View {
     var body: some View {
         if model.selectedChanges.isSelected {
             if model.showsMessageBox {
-                framed { MessageCard(model: model) }
+                framed {
+                    CommitBox(composer: model.composer, isOverFiles: true) { model.selectedChanges.askForFocus() }
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         } else {
             switch commit.subject {
