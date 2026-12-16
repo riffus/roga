@@ -33,7 +33,8 @@ struct RepositoryView<Composer: View>: View {
     /// someone drags it.
     @AppStorage("changesPanelHeight") private var changesPanelHeight = 0.0
     @AppStorage("commitPanelWidth") private var commitPanelWidth = 320.0
-    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
+    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.standard
+    @Environment(\.canMinimizePanels) private var canMinimizePanels
 
     var body: some View {
         // Handing the panels bindings doesn't count as reading these, so a change
@@ -130,6 +131,8 @@ struct RepositoryView<Composer: View>: View {
             Palette.surface
         } else if let scope = model.fileScope, scope.showing == .blame {
             BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
+        } else if arrangement == .beside || (lowerPanelSize == .maximized && !canMinimizePanels) {
+            FilesPane(model: model, size: $lowerPanelSize)
         } else {
             PanelColumns(arrangement: arrangement, leadingWidth: $commitPanelWidth, leadingHeight: $filesHeight) {
                 if showsChanges {

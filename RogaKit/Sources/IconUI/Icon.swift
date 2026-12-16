@@ -85,6 +85,11 @@ extension Icon {
     public static let discard = undo2
     /// A diff that shows the whole file rather than only its hunks (decision 74).
     public static let inlineDiff = fileText
+    /// A diff with its two sides beside each other (decision 189).
+    public static let sideBySide = columns2
+    /// Folding every file's diff under its row, and opening them all.
+    public static let foldAll = chevronsDownUp
+    public static let unfoldAll = chevronsUpDown
 
     // Commands and states that aren't only about git.
     public static let warning = triangleAlert

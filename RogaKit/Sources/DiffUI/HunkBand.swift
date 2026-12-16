@@ -58,7 +58,8 @@ nonisolated struct HunkBand: Sendable, Hashable {
     /// At the top of a file it starts right under the file's row.
     func content(lineHeight: CGFloat) -> (top: CGFloat, height: CGFloat) {
         guard gap != nil else { return Self.content(lineHeight: lineHeight) }
-        return (row == 0 ? -Self.aroundFill : Self.aroundFill, lineHeight * CGFloat(Self.rowCount) - 2 * Self.aroundFill)
+        let top = row == 0 ? -Self.aroundFill : Self.aroundFill
+        return (top, lineHeight * CGFloat(Self.rowCount) - Self.aroundFill - top)
     }
 
     /// The space over and under a band's fill, which is as much as there is over

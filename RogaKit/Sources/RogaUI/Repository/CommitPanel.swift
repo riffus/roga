@@ -116,17 +116,17 @@ struct CommitPanel: View {
 
     private func title(showingHash: Bool) -> some View {
         HStack(spacing: 4) {
-            Text(titleText)
+            Text(model.selectionTitle)
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
                 .padding(.leading, 4)
-            if let detail = titleDetail, showingHash {
+            if let detail = model.selectionDetail, showingHash {
                 Text(detail)
                     .font(.system(size: 12, design: commit.id != nil ? .monospaced : .default))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .padding(.leading, 4)
-                    .help(titleDetailHelp ?? "")
+                    .help(model.selectionDetailHelp ?? "")
             }
             if commit.hashToCopy != nil {
                 Button(model.words.copyHash, icon: .copy) {
@@ -136,51 +136,6 @@ struct CommitPanel: View {
                 .buttonStyle(.icon)
                 .help("\(model.words.copyHash) (\(RepositoryCommands.copyHashShortcut.symbols))")
             }
-        }
-    }
-
-    /// What the header says the panel shows.
-    private var titleText: String {
-        switch commit.subject {
-        case nil, .commit: model.isJJWorkspace ? "Change" : "Commit"
-        case .stash: "Stash"
-        case .submodule: "Submodule"
-        case .scattered(let count): "\(count.formatted()) \(model.words.commitsTitle)"
-        case .comparison(let comparison):
-            switch comparison.kind {
-            case .run(let count, _): "\(count.formatted()) \(model.words.commitsTitle)"
-            case .pair: "Compare"
-            case .branch(let name, _, _, _): Ref.shortName(name)
-            }
-        }
-    }
-
-    /// What comes after the title in gray, which gives way first.
-    private var titleDetail: String? {
-        switch commit.subject {
-        case .commit(let id): model.shortName(of: id)
-        case .stash(let stash): stash.name
-        case .submodule(let submodule): submodule.path
-        case .comparison(let comparison):
-            switch comparison.kind {
-            case .run: nil
-            case .pair: comparison.from.map { "\($0.hex.prefix(8)) → \(comparison.to.hex.prefix(8))" }
-            case .branch(_, let against, _, _): "since " + Ref.shortName(against)
-            }
-        case nil, .scattered: nil
-        }
-    }
-
-    /// The full hashes behind the short ones in `titleDetail`, for its tooltip.
-    private var titleDetailHelp: String? {
-        switch commit.subject {
-        case .commit(let id): model.isJJWorkspace ? "Commit ID \(id.hex)" : id.hex
-        case .comparison(let comparison):
-            switch comparison.kind {
-            case .pair: comparison.from.map { "\($0.hex) → \(comparison.to.hex)" }
-            case .run, .branch: nil
-            }
-        case nil, .stash, .submodule, .scattered: nil
         }
     }
 
@@ -215,9 +170,6 @@ private struct CommitDetails: View {
     let model: RepositoryModel
     let select: (DiffFile, WorktreeChanges.Group?) -> Void
     let toggleFolder: (String, WorktreeChanges.Group?) -> Void
-    /// It's one setting for every commit, so that moving through history with a
-    /// long message out of the way keeps it out of the way.
-    @AppStorage(CommitPanelSettings.collapsesBody) private var collapsesBody = false
 
     private var fileList: FileListModel { commit.fileList }
 
@@ -227,7 +179,7 @@ private struct CommitDetails: View {
             // otherwise leave them out of sight.
             if fileList.filter.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    about
+                    CommitAbout(info: info, model: model)
                 }
                 .font(.system(size: 13))
                 .padding(14)
@@ -267,8 +219,58 @@ private struct CommitDetails: View {
         }
     }
 
-    /// What's said above the files, which depends on what's selected.
-    @ViewBuilder private var about: some View {
+    /// A stash's files, under the headings uncommitted changes would have, without
+    /// their buttons, since a stash can't be changed from here, or a
+    /// conflicted jj change's, under Conflicts and Changes (decision 145).
+    @ViewBuilder private func groupedFiles(_ groups: [SelectedCommit.FileGroup]) -> some View {
+        let shown = groups.filter { !fileList.rows(of: $0.files, in: $0.group).isEmpty }
+        if shown.isEmpty {
+            if fileList.filter.isEmpty {
+                Text(commit.stash != nil ? "This stash has no files." : "This change has no files.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(14)
+            } else {
+                NoMatchingFiles(filter: fileList.filter)
+            }
+        }
+        Color.clear.frame(height: 0).id(FileRows.top)
+        ForEach(shown, id: \.group) { group in
+            GroupHeading(title: groupTitle(group.group), files: fileList.matching(group.files, in: group.group))
+            FileRows(
+                list: fileList,
+                rows: fileList.rows(of: group.files, in: group.group),
+                selectedFile: commit.selectedFile,
+                select: { select($0, group.group) },
+                toggleFolder: { toggleFolder($0, group.group) }
+            )
+        }
+        Color.clear.frame(height: 6)
+    }
+
+    /// A heading over some of the files: a stash's part, or a conflicted
+    /// jj change's conflicts and its other changes.
+    private func groupTitle(_ group: WorktreeChanges.Group?) -> String {
+        guard let group else { return "Changes" }
+        return model.isJJWorkspace ? group.jjTitle : group.title
+    }
+}
+
+/// What's said about what's selected, above its files.
+struct CommitAbout: View {
+    let info: CommitInfo
+    let model: RepositoryModel
+    /// Whether the author, the date and the hash share a line under the message,
+    /// with only what's out of the ordinary under it, as over one scroll of files
+    /// (decision 189).
+    var isCompact = false
+    /// It's one setting for every commit, so that moving through history with a
+    /// long message out of the way keeps it out of the way.
+    @AppStorage(CommitPanelSettings.collapsesBody) private var collapsesBody = false
+
+    private var commit: SelectedCommit { model.selectedCommit }
+
+    @ViewBuilder var body: some View {
         switch commit.subject {
         case .stash(let stash):
             Text(stash.title.isEmpty ? "This stash has no message." : stash.title)
@@ -313,42 +315,6 @@ private struct CommitDetails: View {
         Date(timeIntervalSince1970: TimeInterval(time)).formatted(date: .abbreviated, time: .shortened)
     }
 
-    /// A stash's files, under the headings uncommitted changes would have, without
-    /// their buttons, since a stash can't be changed from here, or a
-    /// conflicted jj change's, under Conflicts and Changes (decision 145).
-    @ViewBuilder private func groupedFiles(_ groups: [SelectedCommit.FileGroup]) -> some View {
-        let shown = groups.filter { !fileList.rows(of: $0.files, in: $0.group).isEmpty }
-        if shown.isEmpty {
-            if fileList.filter.isEmpty {
-                Text(commit.stash != nil ? "This stash has no files." : "This change has no files.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(14)
-            } else {
-                NoMatchingFiles(filter: fileList.filter)
-            }
-        }
-        Color.clear.frame(height: 0).id(FileRows.top)
-        ForEach(shown, id: \.group) { group in
-            GroupHeading(title: groupTitle(group.group), files: fileList.matching(group.files, in: group.group))
-            FileRows(
-                list: fileList,
-                rows: fileList.rows(of: group.files, in: group.group),
-                selectedFile: commit.selectedFile,
-                select: { select($0, group.group) },
-                toggleFolder: { toggleFolder($0, group.group) }
-            )
-        }
-        Color.clear.frame(height: 6)
-    }
-
-    /// A heading over some of the files: a stash's part, or a conflicted
-    /// jj change's conflicts and its other changes.
-    private func groupTitle(_ group: WorktreeChanges.Group?) -> String {
-        guard let group else { return "Changes" }
-        return model.isJJWorkspace ? group.jjTitle : group.title
-    }
-
     @ViewBuilder private var message: some View {
         if info.subject.isEmpty {
             Text(model.noMessage)
@@ -369,11 +335,41 @@ private struct CommitDetails: View {
     /// Who wrote the commit and when, its signature and its parents, each
     /// value starting in the same column after the gray labels. The parents
     /// sit a little apart, as they did under the people.
-    private var details: some View {
+    @ViewBuilder private var details: some View {
+        if isCompact { author }
+        if !isCompact || info.committer != info.author || info.signatureFormat != nil || info.parents.count > 1 { grid }
+    }
+
+    /// Who wrote the commit, when, and its hash, or its change in a jj workspace.
+    private var author: some View {
+        HStack(spacing: 6) {
+            Text("\(info.author.name)  ·  \(date(info.author.time))")
+                .lineLimit(1)
+                .help(info.author.email)
+            if let id = commit.id {
+                Text("·")
+                Text(model.shortName(of: id))
+                    .font(.system(size: 12, design: .monospaced))
+                    .fixedSize()
+                    .help(model.selectionDetailHelp ?? "")
+                Button(model.words.copyHash, icon: .copy) { commit.copyHash() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.icon(size: 22))
+                    .padding(.leading, -3)
+                    .help("\(model.words.copyHash) (\(RepositoryCommands.copyHashShortcut.symbols))")
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(.secondary)
+    }
+
+    private var grid: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 2) {
-            GridRow {
-                DetailLabel(title: "Author")
-                signature(info.author)
+            if !isCompact {
+                GridRow {
+                    DetailLabel(title: "Author")
+                    signature(info.author)
+                }
             }
             if info.committer != info.author {
                 GridRow {
@@ -389,7 +385,8 @@ private struct CommitDetails: View {
                     SignatureLine(commit: info.id, format: format, email: info.committer.email, session: model.session)
                 }
             }
-            if !info.parents.isEmpty {
+            // History shows where a commit with one parent comes from.
+            if info.parents.count > (isCompact ? 1 : 0) {
                 GridRow {
                     DetailLabel(title: info.parents.count == 1 ? "Parent" : "Parents")
                         .padding(.top, 8)
@@ -416,6 +413,54 @@ private struct CommitDetails: View {
     }
 }
 
+extension RepositoryModel {
+    /// What's selected in history or the refs card, in a word or two, as the
+    /// panels' headers say it.
+    var selectionTitle: String {
+        switch selectedCommit.subject {
+        case nil, .commit: isJJWorkspace ? "Change" : "Commit"
+        case .stash: "Stash"
+        case .submodule: "Submodule"
+        case .scattered(let count): "\(count.formatted()) \(words.commitsTitle)"
+        case .comparison(let comparison):
+            switch comparison.kind {
+            case .run(let count, _): "\(count.formatted()) \(words.commitsTitle)"
+            case .pair: "Compare"
+            case .branch(let name, _, _, _): Ref.shortName(name)
+            }
+        }
+    }
+
+    /// What comes after the title in gray, which gives way first.
+    var selectionDetail: String? {
+        switch selectedCommit.subject {
+        case .commit(let id): shortName(of: id)
+        case .stash(let stash): stash.name
+        case .submodule(let submodule): submodule.path
+        case .comparison(let comparison):
+            switch comparison.kind {
+            case .run: nil
+            case .pair: comparison.from.map { "\($0.hex.prefix(8)) → \(comparison.to.hex.prefix(8))" }
+            case .branch(_, let against, _, _): "since " + Ref.shortName(against)
+            }
+        case nil, .scattered: nil
+        }
+    }
+
+    /// The full hashes behind the short ones in `selectionDetail`, for its tooltip.
+    var selectionDetailHelp: String? {
+        switch selectedCommit.subject {
+        case .commit(let id): isJJWorkspace ? "Commit ID \(id.hex)" : id.hex
+        case .comparison(let comparison):
+            switch comparison.kind {
+            case .pair: comparison.from.map { "\($0.hex) → \(comparison.to.hex)" }
+            case .run, .branch: nil
+            }
+        case nil, .stash, .submodule, .scattered: nil
+        }
+    }
+}
+
 /// A gray label in the first column of the commit panel's details, which is
 /// as wide as the longest of them.
 private struct DetailLabel: View {
@@ -434,7 +479,7 @@ private struct DetailLabel: View {
 /// submodule's own, which history doesn't have, so they're text to select
 /// rather than links. It has no files to list, because the parent has none in
 /// it, and the diff panel shows its commits and its own uncommitted files.
-private struct SubmoduleSummary: View {
+struct SubmoduleSummary: View {
     let submodule: Submodule
 
     var body: some View {

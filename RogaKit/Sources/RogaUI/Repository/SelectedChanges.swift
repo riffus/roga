@@ -23,7 +23,15 @@ final class SelectedChanges {
 
     /// Whether the row is selected.
     private(set) var isSelected = false
-    private(set) var files = Files.loading
+    private(set) var files = Files.loading {
+        didSet { revision += 1 }
+    }
+    /// Goes up whenever the files have been listed again or moved, even when the
+    /// list says what it did, because a file's lines can change without it.
+    private(set) var revision = 0
+    /// How many times git has listed the files, which is when what's in them can
+    /// be different.
+    @ObservationIgnored private(set) var listings = 0
     /// The same one the selected commit uses, because they share the diff
     /// panel.
     let selectedFile: SelectedFile
@@ -66,6 +74,9 @@ final class SelectedChanges {
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes.
     @ObservationIgnored var showChanges: () -> Void = {}
+    /// Says that what's been resolved in a conflicted file has changed, by its
+    /// path.
+    @ObservationIgnored var conflictsChanged: (String) -> Void = { _ in }
     /// Says in the title row which submodules staging left out, and why
     /// (decision 75).
     @ObservationIgnored var onLeftOut: (_ words: String) -> Void = { _ in }
@@ -153,12 +164,14 @@ final class SelectedChanges {
     /// Selects the file `step` places from the selected one among the rows that
     /// show, going through the groups in order, and stops at the ends of the list.
     func selectFile(by step: Int) {
+        if let stack = selectedFile.stack { return stack.selectFile(by: step) }
         guard case .loaded(let changes) = files else { return }
         select(rows(of: changes).file(step, from: selectedFile.file?.path, in: selectedFile.group), in: changes)
     }
 
     /// Selects the first file among the rows that show.
     func selectFirstFile() {
+        if let stack = selectedFile.stack { return stack.selectFirstFile() }
         guard case .loaded(let changes) = files else { return }
         select(rows(of: changes).firstFile, in: changes)
     }
@@ -206,6 +219,9 @@ final class SelectedChanges {
         guard let file = selectedFile.file, let group = selectedFile.group else { return }
         if group == .unstaged, let staging = listed(file, in: group).submoduleStaging, staging != .recordsNewCommits { return }
         toggle(file, in: group)
+        // In one scroll a file stays where it is as it's checked, so going on to
+        // the next one is what lets someone press Space down the files.
+        selectedFile.stack?.selectNextFile()
     }
 
     /// The file as the list has it now, which says more about a submodule than
@@ -300,8 +316,11 @@ final class SelectedChanges {
 
     /// Writes what resolves a conflict into the selected file, or puts the conflict
     /// back as it was, and shows the file again.
-    func resolve(_ request: ConflictRequest) {
-        guard let file = selectedFile.file, selectedFile.group == .conflicted else { return }
+    ///
+    /// - Parameter shown: What's showing the file, when it isn't the diff panel.
+    func resolve(_ request: ConflictRequest, in shown: SelectedFile? = nil) {
+        let shown = shown ?? selectedFile
+        guard let file = shown.file, shown.group == .conflicted else { return }
         update(file, failure: "Can't resolve the conflict in \(file.name)") { progress in
             switch request {
             case .choose(let conflict, let choice):
@@ -336,6 +355,7 @@ final class SelectedChanges {
             } catch {
                 onFailure?(failure, error)
             }
+            conflictsChanged(file.path)
             guard selectedFile.file?.path == file.path, let changes = loaded else { return }
             selectedFile.refresh(file, from: source(.conflicted, changes))
             await selectedFile.loading?.value
@@ -387,9 +407,12 @@ final class SelectedChanges {
     /// are left, and writes what it sends back in their place, for someone to
     /// read over. It's the default agent from Settings › Agents (decision 89),
     /// and it runs as Describe does (decision 41).
-    func askAgent(_ setup: GenerationSetup?) {
-        guard let setup, canAskAgentAboutConflicts, let file = selectedFile.file, selectedFile.group == .conflicted, agentRuns[file.path] == nil,
-              let sides = selectedFile.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path), progress.left > 0
+    ///
+    /// - Parameter shown: What's showing the file, when it isn't the diff panel.
+    func askAgent(_ setup: GenerationSetup?, in shown: SelectedFile? = nil) {
+        let shown = shown ?? selectedFile
+        guard let setup, canAskAgentAboutConflicts, let file = shown.file, shown.group == .conflicted, agentRuns[file.path] == nil,
+              let sides = shown.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path), progress.left > 0
         else { return }
         let path = file.path
         let open = progress.original.conflicts.indices.filter { progress.choices[$0] == nil }
@@ -586,17 +609,24 @@ final class SelectedChanges {
     /// showing can't go on their own.
     var hunkSquash: ((Int) -> Void)? {
         guard showsJJHunks else { return nil }
-        return { [weak self] header in self?.jjHunk(at: header, placedOn: .old, words: .squash) { .squash(.hunk($0)) } }
+        return { [weak self] header in self?.squashHunk(at: header) }
     }
 
     /// What splits a hunk into a change of its own, or nil when the hunks
     /// showing can't go on their own.
     var hunkSplit: ((Int) -> Void)? {
         guard showsJJHunks else { return nil }
-        return { [weak self] header in
-            guard let self else { return }
-            let message = jjMessage()
-            jjHunk(at: header, placedOn: .old, words: .split, then: { [weak self] in self?.jjMessageUsed(message) }) { .split(.hunk($0), message: message) }
+        return { [weak self] header in self?.splitHunk(at: header) }
+    }
+
+    private func squashHunk(at header: Int, of hunks: ShownHunks? = nil) {
+        jjHunk(at: header, of: hunks, placedOn: .old, words: .squash) { .squash(.hunk($0)) }
+    }
+
+    private func splitHunk(at header: Int, of hunks: ShownHunks? = nil) {
+        let message = jjMessage()
+        jjHunk(at: header, of: hunks, placedOn: .old, words: .split, then: { [weak self] in self?.jjMessageUsed(message) }) {
+            .split(.hunk($0), message: message)
         }
     }
 
@@ -604,10 +634,11 @@ final class SelectedChanges {
     /// workspace, which can each go on their own. As with staging, the only
     /// hunk of a file that's new or gone is the whole file (decision 74).
     private var showsJJHunks: Bool {
-        guard isJJWorkspace, let shown = selectedFile.shown, case .worktree(_, .unstaged, _) = shown.source,
-              shown.file.status == .modified, !shown.file.isSubmodule, case .patch(let document) = shown.content, document.layout == .hunks
-        else { return false }
-        return true
+        shownHunks.map(canEditJJHunks) ?? false
+    }
+
+    private func canEditJJHunks(_ hunks: ShownHunks) -> Bool {
+        isJJWorkspace && hunks.group == .unstaged && hunks.file.status == .modified && !hunks.file.isSubmodule
     }
 
     /// Cuts a hunk out of the patch showing and runs a jj edit with it. Squash
@@ -615,12 +646,13 @@ final class SelectedChanges {
     /// has in a jj workspace, and discarding places it on the file on disk.
     private func jjHunk(
         at header: Int,
+        of hunks: ShownHunks? = nil,
         placedOn side: HunkPatch.Side,
         words: JJEdits.Words,
         then: @escaping () -> Void = {},
         edit: (HunkPatch) -> JJEdit
     ) {
-        guard canRunJJEdit, showsJJHunks, let taken = takeHunk(at: header, placedOn: side) else { return }
+        guard canRunJJEdit, let hunks = hunks ?? shownHunks, canEditJJHunks(hunks), let taken = takeHunk(at: header, of: hunks, placedOn: side) else { return }
         // Reading the files again lets the patch's hunks go again, whatever jj
         // said, and shows what it did.
         jjEdits?.run(edit(taken.hunk), words, then: then) { [weak self] in self?.refresh() }
@@ -786,7 +818,7 @@ final class SelectedChanges {
     var hunkDiscard: ((Int) -> Void)? {
         if isJJWorkspace {
             guard showsJJHunks else { return nil }
-            return { [weak self] header in self?.jjHunk(at: header, placedOn: .new, words: .discard) { .discard(.hunk($0)) } }
+            return { [weak self] header in self?.discardHunk(at: header) }
         }
         guard showsHunks(under: .unstaged) else { return nil }
         return { [weak self] header in self?.discardHunk(at: header) }
@@ -806,39 +838,107 @@ final class SelectedChanges {
         return { [weak self] header in self?.unstageHunk(at: header) }
     }
 
-    func discardHunk(at header: Int) {
-        guard showsHunks(under: .unstaged), let taken = takeHunk(at: header, placedOn: .new) else { return }
+    /// A file's hunks as something shows them.
+    struct ShownHunks {
+        let file: DiffFile
+        let group: WorktreeChanges.Group
+        /// The patch that the hunks' headers are places in.
+        let patch: FilePatch
+    }
+
+    /// The hunks in the diff panel, unless it shows the whole file, which has none
+    /// (decision 74).
+    private var shownHunks: ShownHunks? {
+        guard let shown = selectedFile.shown, case .worktree(_, let group, _) = shown.source, let patch = selectedFile.shownPatch,
+              case .patch(let document) = shown.content, document.layout == .hunks
+        else { return nil }
+        return ShownHunks(file: shown.file, group: group, patch: patch)
+    }
+
+    /// What can be done to the hunks of one file, each by the index of its header
+    /// among the patch's lines, or nil for what can't.
+    struct HunkCommands {
+        var discard: ((Int) -> Void)?
+        var stage: ((Int) -> Void)?
+        var unstage: ((Int) -> Void)?
+        var squash: ((Int) -> Void)?
+        var split: ((Int) -> Void)?
+
+        var isEmpty: Bool { discard == nil && stage == nil && unstage == nil && squash == nil && split == nil }
+    }
+
+    /// What can be done to the hunks of a file that shows somewhere other than the
+    /// diff panel.
+    ///
+    /// - Parameter shown: The hunks as they show when a button is pressed, or nil
+    ///   while they don't.
+    func hunkCommands(of file: DiffFile, in group: WorktreeChanges.Group, shown: @escaping () -> ShownHunks?) -> HunkCommands {
+        func command(_ perform: @escaping (SelectedChanges, Int, ShownHunks) -> Void) -> (Int) -> Void {
+            { [weak self] header in
+                guard let self, let hunks = shown() else { return }
+                perform(self, header, hunks)
+            }
+        }
+        guard file.status == .modified, !file.isSubmodule else { return HunkCommands() }
+        if isJJWorkspace {
+            guard group == .unstaged else { return HunkCommands() }
+            return HunkCommands(
+                discard: command { $0.discardHunk(at: $1, of: $2) }, squash: command { $0.squashHunk(at: $1, of: $2) }, split: command { $0.splitHunk(at: $1, of: $2) }
+            )
+        }
+        switch group {
+        case .unstaged: return HunkCommands(discard: command { $0.discardHunk(at: $1, of: $2) }, stage: command { $0.stageHunk(at: $1, of: $2) })
+        case .staged: return HunkCommands(unstage: command { $0.unstageHunk(at: $1, of: $2) })
+        case .untracked, .conflicted: return HunkCommands()
+        }
+    }
+
+    func discardHunk(at header: Int, of hunks: ShownHunks? = nil) {
+        if isJJWorkspace { return jjHunk(at: header, of: hunks, placedOn: .new, words: .discard) { .discard(.hunk($0)) } }
+        guard let taken = takeHunk(at: header, of: hunks, from: .unstaged, placedOn: .new) else { return }
         apply(.discardHunk(taken.hunk, of: taken.file, isLast: taken.isLast), from: .unstaged)
     }
 
-    func stageHunk(at header: Int) {
-        guard showsHunks(under: .unstaged), let taken = takeHunk(at: header, placedOn: .old) else { return }
+    func stageHunk(at header: Int, of hunks: ShownHunks? = nil) {
+        guard let taken = takeHunk(at: header, of: hunks, from: .unstaged, placedOn: .old) else { return }
         apply(.stageHunk(taken.hunk, of: taken.file, isLast: taken.isLast), from: .unstaged)
     }
 
-    func unstageHunk(at header: Int) {
-        guard showsHunks(under: .staged), let taken = takeHunk(at: header, placedOn: .new) else { return }
+    func unstageHunk(at header: Int, of hunks: ShownHunks? = nil) {
+        guard let taken = takeHunk(at: header, of: hunks, from: .staged, placedOn: .new) else { return }
         apply(.unstageHunk(taken.hunk, of: taken.file, isLast: taken.isLast), from: .staged)
     }
 
-    /// Whether the diff showing is a group's hunks that can each go on their own. The
-    /// only hunk of a file that's new or gone is the whole file, and a whole file has
-    /// no hunks (decision 74).
+    /// Whether the diff showing is a group's hunks that can each go on their own.
     private func showsHunks(under group: WorktreeChanges.Group) -> Bool {
-        guard !isJJWorkspace, let shown = selectedFile.shown, case .worktree(_, let shownGroup, _) = shown.source, shownGroup == group,
-              shown.file.status == .modified, case .patch(let document) = shown.content, document.layout == .hunks
-        else { return false }
-        return true
+        shownHunks.map { canTake($0, from: group) } ?? false
     }
 
-    /// Cuts a hunk out of the patch showing, once for each patch, because its button
-    /// stays until the next patch is read, and by then its header is another hunk's.
-    private func takeHunk(at header: Int, placedOn side: HunkPatch.Side) -> (hunk: HunkPatch, file: DiffFile, isLast: Bool)? {
-        guard loaded != nil, let shown = selectedFile.shown, let patch = selectedFile.shownPatch,
-              patch.bytes != hunkTakenFrom, let hunk = patch.hunk(at: header, placedOn: side)
-        else { return nil }
-        hunkTakenFrom = patch.bytes
-        return (hunk, shown.file, patch.hunkCount == 1)
+    /// The only hunk of a file that's new or gone is the whole file.
+    private func canTake(_ hunks: ShownHunks, from group: WorktreeChanges.Group) -> Bool {
+        !isJJWorkspace && hunks.group == group && hunks.file.status == .modified
+    }
+
+    private func takeHunk(
+        at header: Int, of hunks: ShownHunks?, from group: WorktreeChanges.Group, placedOn side: HunkPatch.Side
+    ) -> (hunk: HunkPatch, file: DiffFile, isLast: Bool)? {
+        guard let hunks = hunks ?? shownHunks, canTake(hunks, from: group) else { return nil }
+        return takeHunk(at: header, of: hunks, placedOn: side)
+    }
+
+    /// Cuts a hunk out of a patch, once for each patch, because its button stays
+    /// until the next patch is read, and by then its header is another hunk's.
+    private func takeHunk(at header: Int, of hunks: ShownHunks, placedOn side: HunkPatch.Side) -> (hunk: HunkPatch, file: DiffFile, isLast: Bool)? {
+        guard loaded != nil, hunks.patch.bytes != hunkTakenFrom, let hunk = hunks.patch.hunk(at: header, placedOn: side) else { return nil }
+        hunkTakenFrom = hunks.patch.bytes
+        return (hunk, hunks.file, hunks.patch.hunkCount == 1)
+    }
+
+    /// Lets a patch's hunks be taken again, once the files' patches have been read
+    /// since the last one was: the file can come back to exactly this patch.
+    func patchesAreCurrent() {
+        guard applyingIndexChanges == nil, indexChanges.isEmpty else { return }
+        hunkTakenFrom = nil
     }
 
     /// Brings back the latest discard, whichever that is, so that one key goes back
@@ -875,7 +975,15 @@ final class SelectedChanges {
         let changed = change.applied(to: loaded)
         files = .loaded(changed)
         onLoad?(changed)
-        if let place {
+        if isMovingSelection, selectedFile.stack != nil, let path {
+            // In one scroll a checked file stays where it is, and one that's gone
+            // leaves the selection to the file after it.
+            if let (group, file) = changed.place(of: path, startingWith: group) {
+                selectedFile.show(file, from: source(group, changed))
+            } else {
+                selectedFile.stack?.selectFile(by: 1)
+            }
+        } else if let place {
             // What took its place, so that going down a list is one key per file.
             let after = rows(of: changed).filter { $0.file != nil }
             if after.isEmpty {
@@ -957,7 +1065,7 @@ final class SelectedChanges {
         }
     }
 
-    private func source(_ group: WorktreeChanges.Group, _ changes: WorktreeChanges) -> PatchSource {
+    func source(_ group: WorktreeChanges.Group, _ changes: WorktreeChanges) -> PatchSource {
         .worktree(path: worktree, group: group, head: changes.head)
     }
 
@@ -984,9 +1092,14 @@ final class SelectedChanges {
             // What was read about a submodule stays on its row until it's been
             // read again, so that the row doesn't lose its words on every look.
             if let loaded { changes.keepSubmodules(readIn: loaded) }
+            listings += 1
             files = .loaded(changes)
             onLoad?(changes)
             readSubmodules(in: changes)
+            if selectedFile.stack != nil {
+                selectInStack(of: changes, selectingFirstFile: selectingFirstFile)
+                return
+            }
 
             if !selectingFirstFile, let group = selectedFile.group, let path = selectedFile.file?.path,
                let file = changes[group].first(where: { $0.path == path })
@@ -1017,6 +1130,18 @@ final class SelectedChanges {
             files = .failed(String(describing: error))
             selectedFile.show(nil, from: nil)
         }
+    }
+
+    /// Keeps the selection on the same file while the files are in one scroll,
+    /// whichever list it's in now, or starts with the first.
+    private func selectInStack(of changes: WorktreeChanges, selectingFirstFile: Bool) {
+        let wanted = selectingFirstFile ? preferredPath : selectedFile.file?.path
+        if let wanted, let (group, file) = changes.place(of: wanted, startingWith: selectedFile.group ?? .unstaged) {
+            if selectingFirstFile { selectedFile.show(file, from: source(group, changes)) } else { selectedFile.refresh(file, from: source(group, changes)) }
+            return
+        }
+        let first = StackedFiles.files(of: changes, isJJ: isJJWorkspace).first
+        selectedFile.show(first?.file, from: first.map { source($0.group, changes) })
     }
 
     /// Reads what the rows of the submodules among the files say, such as how

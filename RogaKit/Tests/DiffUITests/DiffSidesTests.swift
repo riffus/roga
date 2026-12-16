@@ -36,7 +36,7 @@ struct DiffSidesTests {
         #expect(document.hunkBands.map(\.line) == [0, 6])
         // Its fill is drawn with its words, and starts at the file's row.
         #expect(document.background(ofRow: 0) == nil)
-        #expect(document.hunkBands[0].content(lineHeight: 17) == (-4, 26))
+        #expect(document.hunkBands[0].content(lineHeight: 17) == (-4, 34))
         #expect(document.hunkBands[1].content(lineHeight: 17) == (4, 26))
         #expect(document.rowCount == DiffTextBuilder.rowCount(of: try opened(Self.twoHunks), layout: .hunks, isSideBySide: false, keepsFirstGap: true))
         #expect(HunkBand.Gap(hunk: 0, count: 1, isOpen: false).words == "1 unmodified line")

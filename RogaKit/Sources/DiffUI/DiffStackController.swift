@@ -146,6 +146,11 @@ public final class DiffStackController: NSObject {
         get { stack.keyPressed }
         set { stack.keyPressed = newValue }
     }
+    /// Says that the stack itself has been given the keyboard, or has lost it.
+    public var focusChanged: ((Bool) -> Void)? {
+        get { stack.focusChanged }
+        set { stack.focusChanged = newValue }
+    }
     /// What has the keyboard when the files do, rather than one file's text.
     public var keyView: NSView { stack }
 
@@ -715,6 +720,20 @@ private final class StackView: NSView {
     override var isFlipped: Bool { true }
     override class var isCompatibleWithResponsiveScrolling: Bool { false }
     override var acceptsFirstResponder: Bool { true }
+
+    var focusChanged: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        focusChanged?(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        focusChanged?(false)
+        return true
+    }
 
     override func keyDown(with event: NSEvent) {
         if keyPressed?(event) != true { super.keyDown(with: event) }

@@ -89,6 +89,9 @@ final class RepositoryModel {
     let selectedCommit: SelectedCommit
     /// The worktree's uncommitted changes, when their row is selected.
     let selectedChanges: SelectedChanges
+    /// Every file of what's selected, with its diff, for a window that shows them
+    /// in one scroll (decision 189).
+    let stackedFiles: StackedFiles
     /// What the refs card lists.
     let refs: RefsModel
     /// The branch in the title row, and what can be done with it.
@@ -540,6 +543,7 @@ final class RepositoryModel {
         self.reportBranchChange = reportBranchChange
         selectedCommit = SelectedCommit(session: session, worktree: worktree)
         selectedChanges = SelectedChanges(session: session, worktree: worktree, selectedFile: selectedCommit.selectedFile, fileList: selectedCommit.fileList)
+        stackedFiles = StackedFiles(session: session, worktree: worktree, changes: selectedChanges, commit: selectedCommit)
         refs = RefsModel(session: session, worktree: worktree)
         branch = BranchModel(session: session, worktree: worktree, fetchesByItself: fetchesByItself, reportBranchChange: reportBranchChange)
         gitFix = GitFixModel(session: session, worktree: worktree)
@@ -548,6 +552,7 @@ final class RepositoryModel {
         selectedChanges.isJJWorkspace = isJJWorkspace
         selectedCommit.selectedFile.isJJWorkspace = isJJWorkspace
         selectedCommit.isJJWorkspace = isJJWorkspace
+        stackedFiles.isJJWorkspace = isJJWorkspace
         branch.isJJWorkspace = isJJWorkspace
         composer.isJJWorkspace = isJJWorkspace
         selectedChanges.jjEdits = jjEdits
@@ -620,6 +625,12 @@ final class RepositoryModel {
         selectedCommit.selectedFile.nameConflicts = { [weak self] labels in
             guard let self else { return ConflictNaming().sides(oursLabel: labels?.ours ?? "HEAD", theirsLabel: labels?.theirs ?? "") }
             return await nameConflicts(labels)
+        }
+        stackedFiles.nameConflicts = selectedCommit.selectedFile.nameConflicts
+        if !isJJWorkspace {
+            stackedFiles.submoduleCommands = SubmoduleCommands(
+                stage: { [weak self] in self?.stageSubmodule($0) }, update: { [weak self] in self?.updateSubmodule($0) }
+            )
         }
         branch.stagedFiles = { [weak self] in self?.stagedFiles ?? 0 }
     }
