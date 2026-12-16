@@ -48,27 +48,46 @@ struct GenerateButtonTests {
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready) == "Describe the changes with Claude Code (⌥\u{2009}⌘\u{2009}L)")
     }
 
-    /// The agent's icon says which agent a click runs, in place of its name
-    /// (decision 161), and a custom agent, which has no icon, is named.
-    @Test func theIconSaysWhichAgentAClickRuns() {
-        #expect(GenerateButton<EmptyView>.title(agent: .claude).shown == "[claude] Describe")
-        #expect(GenerateButton<EmptyView>.title(agent: .claude).spoken == "Describe with Claude")
-        #expect(GenerateButton<EmptyView>.title(agent: .codex).shown == "[codex] Describe")
-        #expect(GenerateButton<EmptyView>.rewriteTitle == "Rewrite")
-        #expect(GenerateButton<EmptyView>.title(agent: .codex, rewrites: true, isCompact: false).shown == "[codex] Rewrite")
-        // Short of room, the icon stands alone.
-        #expect(GenerateButton<EmptyView>.title(agent: .codex, rewrites: true, isCompact: true) == AgentWords(icon: .codex, words: "", spoken: "Rewrite"))
-        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true) == AgentWords(icon: .claude, words: "", spoken: "Describe with Claude"))
+    /// The agent's icon beside the word says which agent a click runs, in place
+    /// of its name (decision 161), and a custom agent, which has no icon, is
+    /// named.
+    @Test func theWordsLeaveTheAgentToItsIcon() {
+        func words(_ agent: NamedAgent, rewrites: Bool = false, isCompact: Bool = false, all: Bool = false, describes: Bool = false) -> AgentWords {
+            GenerateButton<EmptyView>.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: all, describes: describes)
+        }
+        #expect(words(.claude) == AgentWords(icons: [], words: "Describe", spoken: "Describe with Claude"))
+        #expect(words(.codex, rewrites: true) == AgentWords(icons: [], words: "Rewrite", spoken: "Rewrite with Codex"))
         let ollama = NamedAgent(id: .custom(UUID()), name: "Ollama", shortName: "Ollama")
-        #expect(GenerateButton<EmptyView>.title(agent: ollama).shown == "Describe with Ollama")
-        #expect(GenerateButton<EmptyView>.title(agent: ollama, rewrites: true, isCompact: false).shown == "Rewrite")
-        #expect(GenerateButton<EmptyView>.title(agent: ollama, rewrites: false, isCompact: true).shown == "Describe")
-        #expect(GenerateButton<EmptyView>.title(agent: ollama, rewrites: false, isCompact: false, describes: true).shown == "Describe with Ollama")
-        // The icon takes less room than the name did.
-        #expect(GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: false) < RowWords.width("Describe with Claude", size: 12) + 34)
+        #expect(words(ollama).words == "Describe with Ollama")
+        #expect(words(ollama, rewrites: true).words == "Rewrite")
+        #expect(words(ollama, isCompact: true).words == "Describe")
+        #expect(words(ollama, describes: true).words == "Describe with Ollama")
+        // With nothing staged, it says it's every change, as Commit does beside
+        // it (decision 192). Short of room, only Commit does.
+        #expect(words(.claude, all: true) == AgentWords(icons: [], words: "Describe All", spoken: "Describe All with Claude"))
+        #expect(words(ollama, all: true).words == "Describe All with Ollama")
+        #expect(words(.claude, isCompact: true, all: true) == AgentWords(icons: [], words: "Describe", spoken: "Describe All with Claude"))
+        #expect(words(.claude, rewrites: true, all: true).words == "Rewrite")
+        #expect(words(.claude, all: true, describes: true).words == "Describe")
     }
 
-    @Test func showsTheIconAloneToRewriteYourWords() {
+    /// Short of room it's only the word, which a click still runs.
+    @Test func givesUpTheAgentsIconShortOfRoom() {
+        func width(_ isCompact: Bool, all: Bool = false) -> CGFloat {
+            GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: isCompact, describesAll: all)
+        }
+        #expect(width(true) < width(false) - BoxRow.iconSize)
+        #expect(width(true, all: true) == width(true))
+        #expect(width(false) < width(false, all: true))
+    }
+
+    @Test func saysWhenItDescribesEveryChange() {
+        let state = GenerateButtonState(agent: .claude, hasText: false, isWriting: false, readiness: .ready, describesAll: true)
+        #expect(state == .shown(agent: .claude, rewrites: false, readiness: .ready, describesAll: true))
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready, describesAll: true) == "Describe all changes with Claude Code (⌥\u{2009}⌘\u{2009}L)")
+    }
+
+    @Test func offersToRewriteYourWords() {
         let state = GenerateButtonState(agent: .codex, hasText: true, isWriting: false, readiness: .ready)
         #expect(state == .shown(agent: .codex, rewrites: true, readiness: .ready))
         #expect(GenerateButton<EmptyView>.help(agent: .codex, rewrites: true, readiness: .ready) == "Rewrite the commit message with Codex using the current draft (⌥\u{2009}⌘\u{2009}L)")
@@ -92,8 +111,8 @@ struct GenerateButtonTests {
     @Test func describesAJJWorkingCopy() {
         let state = GenerateButtonState(agent: .claude, hasText: true, isWriting: false, readiness: .ready, describes: true)
         #expect(state == .shown(agent: .claude, rewrites: false, readiness: .ready, describes: true))
-        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: false, describes: true).shown == "[claude] Describe")
-        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true, describes: true) == AgentWords(icon: .claude, words: "", spoken: "Describe with Claude"))
+        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: false, describes: true).words == "Describe")
+        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true, describes: true) == AgentWords(icons: [], words: "Describe", spoken: "Describe with Claude"))
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready, describes: true) == "Describe the working copy with Claude Code (⌥\u{2009}⌘\u{2009}L)")
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingChanged, describes: true) == "Edit files to describe the working copy")
         #expect(AgentJob.describe(hasDraft: false).input(isCustom: false) == "Working copy's diff supplied via standard input")

@@ -2,12 +2,13 @@ import AgentEngine
 import IconUI
 import SwiftUI
 
-/// The Describe button in the row inside the message box (decisions 41, 98
-/// and 186). It says Describe with the agent's icon in front while the box is
-/// empty (decision 161), or the icon alone when the row is short of room, and
-/// Rewrite once the box has words for the agent to start from, with a chevron
-/// beside it that opens the agent popover, as a card over the button, for
-/// choosing the agent, its model and its effort.
+/// The Describe button beside Commit in the row inside the message box
+/// (decisions 41, 98, 186 and 192). It says Describe while the box is empty, or
+/// Describe All while nothing is staged and Commit would take every change, and
+/// Rewrite once the box has words for the agent to start from. After the word
+/// comes the agent's icon, where another button has a chevron. It says which
+/// agent a click on the word runs, and a click on it opens the agent popover, as
+/// a card over the button, for choosing the agent, its model and its effort.
 ///
 /// It's as flat as the rest of the row until the pointer arrives
 /// (decision 180). The agent's icon is what marks it as an agent's command at
@@ -20,8 +21,12 @@ struct GenerateButton<Choices: View>: View {
     /// Whether the box has text, which the agent then rewrites rather than
     /// starting afresh.
     let rewrites: Bool
-    /// Whether it's only the agent's icon, for a row that's short of room.
+    /// Whether it's only the word, for a row that's short of room. The agent is
+    /// then chosen from the Changes menu.
     var isCompact = false
+    /// Whether it describes every change, since nothing is staged and Commit
+    /// would take them all.
+    var describesAll = false
     /// Whether it describes a jj workspace's working copy (decision 157).
     var describes = false
     let readiness: MessageGenerator.Readiness
@@ -29,6 +34,8 @@ struct GenerateButton<Choices: View>: View {
     let generate: () -> Void
     @ViewBuilder let choices: () -> Choices
     @State private var isHovering: Bool
+    /// Whether the pointer is over the agent's icon.
+    @State private var isHoveringAgent = false
 
     /// - Parameter isHovering: Whether it starts out with the pointer over it,
     ///   for pictures of it.
@@ -36,6 +43,7 @@ struct GenerateButton<Choices: View>: View {
         agent: NamedAgent,
         rewrites: Bool,
         isCompact: Bool = false,
+        describesAll: Bool = false,
         describes: Bool = false,
         readiness: MessageGenerator.Readiness,
         isChoosing: Binding<Bool>,
@@ -46,6 +54,7 @@ struct GenerateButton<Choices: View>: View {
         self.agent = agent
         self.rewrites = rewrites
         self.isCompact = isCompact
+        self.describesAll = describesAll
         self.describes = describes
         self.readiness = readiness
         _isChoosing = isChoosing
@@ -61,45 +70,43 @@ struct GenerateButton<Choices: View>: View {
     private var isRaised: Bool { isEnabled && (isHovering || isChoosing) }
 
     var body: some View {
-        let title = Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes)
+        let title = Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes)
         HStack(spacing: 0) {
             Button(action: generate) {
-                HStack(spacing: BoxRow.gap) {
-                    if let icon = title.icon {
-                        BoxRow.icon(icon)
-                            .foregroundStyle(isEnabled && title.words.isEmpty ? Color.primary : DialogColors.note)
-                    }
-                    if !title.words.isEmpty {
-                        Text(title.words)
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.leading, BoxRow.padding)
-                .padding(.trailing, Self.chevronGap)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
+                Text(title.words)
+                    .lineLimit(1)
+                    .padding(.leading, BoxRow.padding)
+                    .padding(.trailing, isCompact ? BoxRow.padding : Self.wordGap)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
             // The tooltip goes outside what's disabled, since it's what says
             // why the button can't be pressed.
             .disabled(!isEnabled)
-            .help(Self.help(agent: agent, rewrites: rewrites, readiness: readiness, describes: describes))
-            .accessibilityLabel(describes ? "Describe with \(agent.name)" : rewrites ? "Rewrite with \(agent.name)" : Self.title(agent: agent).spoken)
-            Rectangle()
-                .fill(isRaised ? SettingsColors.line : .clear)
-                .frame(width: 1)
-            Button {
-                isChoosing.toggle()
-            } label: {
-                BoxRow.chevron
-                    .padding(.leading, Self.chevronGap)
-                    .padding(.trailing, BoxRow.padding)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
+            .help(Self.help(agent: agent, rewrites: rewrites, readiness: readiness, describesAll: describesAll, describes: describes))
+            .accessibilityLabel(title.spoken)
+            if !isCompact {
+                Rectangle()
+                    .fill(isRaised ? SettingsColors.line : .clear)
+                    .frame(width: 1)
+                Button {
+                    isChoosing.toggle()
+                } label: {
+                    agentMark
+                        .padding(.leading, Self.agentGap)
+                        .padding(.trailing, BoxRow.padding)
+                        .frame(maxHeight: .infinity)
+                        // Darker than the rest of the button, since nothing else
+                        // says that a click here does something of its own.
+                        .background(isEnabled && (isHoveringAgent || isChoosing) ? Palette.buttonHover : .clear)
+                        .contentShape(Rectangle())
+                }
+                .opensOnPress($isChoosing)
+                .disabled(!isEnabled)
+                .onHover { isHoveringAgent = $0 }
+                .help("Choose an Agent")
+                .accessibilityLabel("Choose an Agent")
             }
-            .opensOnPress($isChoosing)
-            .disabled(!isEnabled)
-            .help("Choose an Agent")
-            .accessibilityLabel("Choose an Agent")
         }
         .buttonStyle(BoxToolStyle())
         .font(.system(size: BoxRow.fontSize))
@@ -121,52 +128,56 @@ struct GenerateButton<Choices: View>: View {
         }
     }
 
-    /// The room on either side of the thin line before the chevron.
-    private static var chevronGap: CGFloat { 3 }
+    /// The agent's icon, or a chevron for a custom agent, which has none and is
+    /// named beside it.
+    @ViewBuilder private var agentMark: some View {
+        if let icon = agent.icon {
+            BoxRow.icon(icon)
+                .foregroundStyle(isEnabled && (isHoveringAgent || isChoosing) ? Color.primary : DialogColors.note)
+                .accessibilityHidden(true)
+        } else {
+            BoxRow.chevron
+        }
+    }
+
+    /// The room on either side of the thin line before the agent's icon.
+    private static var wordGap: CGFloat { 5 }
+    private static var agentGap: CGFloat { 7 }
 }
 
 extension GenerateButton {
-    /// What the main button says while the box is empty: Describe after the
-    /// agent's icon, which is how it says which agent a click runs, since the
-    /// popover is the only other place that says (decision 161).
-    static func title(agent: NamedAgent) -> AgentWords {
-        AgentWords(agent, "Describe", named: "Describe with \(agent.shortName)")
+    /// What the main button says: Rewrite once the box has words, and otherwise
+    /// Describe, or Describe All when that's every change. In a jj workspace it
+    /// says Describe, whatever's in the box, since the agent's words go on the
+    /// change rather than in the box (decision 157). The icon after it says which
+    /// agent a click runs (decision 161). A custom agent has no icon, so Describe
+    /// names it instead until the row is short of room, and Rewrite stays a word.
+    /// Short of room, it doesn't say All either, which Commit beside it does.
+    static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describesAll: Bool = false, describes: Bool = false) -> AgentWords {
+        if rewrites, !describes { return AgentWords(icons: [], words: "Rewrite", spoken: "Rewrite with \(agent.shortName)") }
+        let word = describesAll && !describes ? "Describe All" : "Describe"
+        let named = "\(word) with \(agent.shortName)"
+        return AgentWords(icons: [], words: isCompact ? "Describe" : agent.icon == nil ? named : word, spoken: named)
     }
 
-    /// What it says once the box has words, where the chevron beside it and its
-    /// tooltip say which agent, and the box is short of room for more.
-    static var rewriteTitle: String { "Rewrite" }
-
-    /// What the main button says: Rewrite once the box has words, and
-    /// otherwise Describe, each after the agent's icon, or the icon alone when
-    /// the row is short of room. In a jj workspace it says Describe, whatever's
-    /// in the box, since the agent's words go on the change rather than in the
-    /// box (decision 157). A custom agent has no icon, so Describe names it
-    /// instead until the row is short of room, and Rewrite stays a word.
-    static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> AgentWords {
-        let word = rewrites && !describes ? rewriteTitle : "Describe"
-        let named = rewrites && !describes ? rewriteTitle : "\(word) with \(agent.shortName)"
-        guard isCompact else { return AgentWords(agent, word, named: named) }
-        return AgentWords(icon: agent.icon, words: agent.icon == nil ? word : "", spoken: named)
-    }
-
-    /// How wide the button is with those words: the icon, the words, the thin
-    /// line and the chevron, and the room between them.
-    static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> CGFloat {
-        let title = title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes)
-        let icon = title.icon == nil ? 0 : BoxRow.iconSize + (title.words.isEmpty ? 0 : BoxRow.gap)
-        let words = title.words.isEmpty ? 0 : BoxRow.width(title.words)
-        return 2 * BoxRow.padding + icon + words + 2 * chevronGap + 1 + BoxRow.chevronSize
+    /// How wide the button is with those words: the words, and unless they're
+    /// alone, the thin line and the agent's icon or the chevron, with the room
+    /// around them.
+    static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describesAll: Bool = false, describes: Bool = false) -> CGFloat {
+        let words = BoxRow.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes).words)
+        if isCompact { return 2 * BoxRow.padding + words }
+        return 2 * BoxRow.padding + words + wordGap + 1 + agentGap + (agent.icon == nil ? BoxRow.chevronSize : BoxRow.iconSize)
     }
 
     /// What the main button's tooltip says: why it can't run when there's
     /// nothing to describe or a rebase has stopped, and otherwise what a click does. While
     /// the box is busy for a while, as when a commit is being made, it leaves
     /// out the shortcut, which can't run yet either.
-    static func help(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false) -> String {
+    static func help(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describesAll: Bool = false, describes: Bool = false) -> String {
         let words = describes
             ? "Describe the working copy with \(agent.name)"
-            : rewrites ? "Rewrite the commit message with \(agent.name) using the current draft" : "Describe the changes with \(agent.name)"
+            : rewrites ? "Rewrite the commit message with \(agent.name) using the current draft"
+            : describesAll ? "Describe all changes with \(agent.name)" : "Describe the changes with \(agent.name)"
         switch readiness {
         case .ready:
             return "\(words) (\(RepositoryCommands.generateMessageShortcut.symbols))"
@@ -187,15 +198,16 @@ enum GenerateButtonState: Equatable {
     /// Agents are off, no agent can be used, or an agent is writing
     /// already, and Stop is in its place.
     case hidden
-    /// `describes` is whether it describes a jj workspace's working copy,
-    /// where it doesn't say Rewrite (decision 157).
-    case shown(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false)
+    /// `describesAll` is whether it describes every change, since nothing is
+    /// staged (decision 192). `describes` is whether it describes a jj
+    /// workspace's working copy, where it doesn't say Rewrite (decision 157).
+    case shown(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describesAll: Bool = false, describes: Bool = false)
 
-    init(agent: NamedAgent?, hasText: Bool, isWriting: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false) {
+    init(agent: NamedAgent?, hasText: Bool, isWriting: Bool, readiness: MessageGenerator.Readiness, describesAll: Bool = false, describes: Bool = false) {
         guard let agent, !isWriting else {
             self = .hidden
             return
         }
-        self = .shown(agent: agent, rewrites: hasText && !describes, readiness: readiness, describes: describes)
+        self = .shown(agent: agent, rewrites: hasText && !describes, readiness: readiness, describesAll: describesAll, describes: describes)
     }
 }
