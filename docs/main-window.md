@@ -2,7 +2,7 @@
 
 This is the rough wireframe of Roga's main window for release 1. It settles the overall layout. Details will change as we build the real views.
 
-The layout follows the Claude and ChatGPT apps. A sidebar on the left has rows for adding repositories and for Settings at its top, and lists repositories grouped by organization with their worktrees under them, and history and the selected worktree's files and diffs fill the rest of the window. History starts with a row for each worktree that has something going on ([decision 176](decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)). The title row over it has the repository's name and what its agents are doing. The branch, what acts on it and the message box are at the foot of history in a wide window, and around it in a narrow one. The branch's name opens a card that lists the repository's worktrees, branches, stashes and tags. The sections in the middle are plain rectangles, and the ones under history have their own headers. [Decision 13](decisions/0013-repositories-in-a-sidebar.md) explains why repositories moved out of tabs and into the sidebar, [decision 16](decisions/0016-a-rail-of-organizations-in-the-sidebar.md) explains what folds, and [decision 53](decisions/0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md) why organizations are groups in the list rather than a rail. The [main window preview](../prototypes/main-window/README.md) still shows the earlier layout, with tabs on top and worktrees in a navigator on the right.
+The layout follows the Claude and ChatGPT apps. A sidebar on the left has rows for adding repositories and for Settings at its top, and lists repositories grouped by organization with their worktrees under them, and history and the selected worktree's files and diffs fill the rest of the window. History starts with a row for each worktree that has something going on ([decision 176](decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)). The title row over it has the repository's name and what its agents are doing. In a wide window the branch is after them, and the message box is over the changed files, beside history. In a narrow one they're around history. The branch's name opens a card that lists the repository's worktrees, branches, stashes and tags. The sections in the middle are plain rectangles, and the ones under history have their own headers. [Decision 13](decisions/0013-repositories-in-a-sidebar.md) explains why repositories moved out of tabs and into the sidebar, [decision 16](decisions/0016-a-rail-of-organizations-in-the-sidebar.md) explains what folds, and [decision 53](decisions/0053-organizations-as-groups-in-the-list-and-add-and-settings-at-the-top.md) why organizations are groups in the list rather than a rail. The [main window preview](../prototypes/main-window/README.md) still shows the earlier layout, with tabs on top and worktrees in a navigator on the right.
 
 ```text
 ┌──────────────────────────────┬─────────────────────────────────────────────────────────────┐
@@ -38,35 +38,34 @@ The rest of this page holds what applies to the whole window.
 
 ## The graph beside the review
 
-The drawing above is a narrow window's. When the middle column is at least 677 points wide, as it is in a new window, the panels are beside history rather than under it ([decision 175](decisions/0175-float-the-commit-message-over-a-graph-beside-the-review.md)):
+The drawing above is a narrow window's. When the middle column is at least 677 points wide, as it is in a new window, what's under history goes beside it ([decision 175](decisions/0175-float-the-commit-message-over-a-graph-beside-the-review.md)) as one pane that scrolls ([decision 189](decisions/0189-show-every-changed-file-in-one-scroll-under-the-message.md)):
 
 ```text
+┌────────────────────────────────────────────────────────┐
+│ ⌂ agents-demo ⌄ ┊ ⑂ main ⌄ ↑1 ⇣ ┊ ◌ 1           ≡  ☺  ⌕ │
 ├──────────────────────────┬─────────────────────────────┤
-│ ○ [main] 3 uncommitted…  │ Uncommitted Changes   ⌕  ≡  │
-│ │ ○ [agent/fix-login] ✻… │                             │
-│ ●  main  Update the ch…  │ Staged 2 +8 −2  Unstage All │
-│ ●  Add parser tests      │   M ingest.ts          +7 −2│
-│ ●  Read the config once  │   A stale.ts           +1 −0│
-│ ●  Split the importer    ├─────────────────────────────┤
-│ ╭ ○ 3 uncommitted files ╮│ ingest.ts  ⊟  Diff Blame  ⌕ │
-│╭┴───────────────────────┴╮ @@ -1,12 +1,17 @@           │
-││ main  ✻ Run the te… ↑1 ⇣││   for (let attempt = 1; …   │
-│╰─────────────────────────╯                             │
+│ ○ [main] 4 changed files │ ╭─────────────────────────╮ │
+│ │ ○ [agent/fix-login] ✻… │ │ Retry a failed feed     │ │
+│ ●  main  Update the ch…  │ │ New ⌄ ✻ Describe  Commit│ │
+│ ●  Add parser tests      │ ╰─────────────────────────╯ │
+│ ●  Read the config once  │ ⊟ 4 files +14 −5 ⌄  ◫ ⌕ ↗ ⋯ │
+│ ●  Split the importer    │ ☑ › M backoff.ts      +1 −1 │
+│                          │ ☐ ⌄ M ingest.ts       +4 −3 │
+│                          │ ↕ 19 unmodified lines       │
+│                          │   20  for (let attempt = 1…  │
 └──────────────────────────┴─────────────────────────────┘
 ```
 
-- History runs the full height, with no row over it. The files are over the diff. Dragging the line after history changes its width, and the one under the files changes their height. Each is one setting for every window, apart from the ones for the panels under history.
-- **The composer** floats at the foot of the graph, 12 points from its sides and bottom and up to 640 points wide. History fades out before it, and its last row scrolls clear of it.
-  - **The strip** is always there, and does what [the branch's row](main-window/title-row.md#pull-push-and-branch) does in a narrow window. Its cards open upward. New Branch… is in [the refs card](main-window/refs-card.md), which the branch's name opens. What the branch's row says about the upstream shows whole or not at all. Once there's nothing to commit, the count a click would run is a filled orange button, such as `Push 3`.
-  - **The card** is [the message box](main-window/commit-and-diff-panels.md), while the row for uncommitted changes is selected. Under the message is a row with how much is uncommitted, New commit or Amend, Describe, a shield for signing, and Commit ([decision 180](decisions/0180-lay-the-message-box-out-like-an-agents-prompt.md)).
-  - **The lip** says one thing at a time: what Roga is doing or just did, or a worktree stuck partway, then an agent that waits, then the uncommitted files and the message's first line, which a click goes to.
-- The switch for history's order is in the title row, before who commits go out as.
-- Maximize covers history with the panels as a narrow window has them, with the message under the files and the branch's row on top. There's no Minimize.
+- History runs the full height, with no row over it and nothing over its foot. Dragging the line after it changes its width, which is one setting for every window, apart from the ones for the panels under history.
+- **The title row** has the branch after the repository's name, with the counts that pull and push and Fetch ([the title row](main-window/title-row.md#pull-push-and-branch)), and the switch for history's order before who commits go out as.
+- **The pane** has the message of the next commit, or what's selected in history, then every file with its diff ([every file in one scroll](main-window/commit-and-diff-panels.md#every-file-in-one-scroll)).
+- **The strip over the pane** says one thing at a time, and shows only while there's something to say: what Roga is doing or just did, or a worktree stuck partway, then an agent that waits, then how many files have changes and the message's first line while something else is selected. A click on that one goes back to them.
+- Hide History, in the pane's row of buttons, gives the pane history's room, as Maximize does with the panels. There's no Minimize.
 - Blame goes beside history only when the middle column is at least 961 points wide, because of its gutter. Until then it takes the panels under history, with the branch's row on top.
 
 ## Panels
 
-The sections under or beside history are panels: plain rectangles with a 44-point header, as tall as the Claude app's rows of tabs and commands, separated from their neighbors by thin lines rather than cards or shadows. The icon buttons in a header are 32 points square, with 16-point icons. History has no header, because the branch's row above it, or the strip at its foot, says what it would. A header reads from left to right, from what the panel shows to what you can do with it:
+The sections under or beside history are panels: plain rectangles with a 44-point header, as tall as the Claude app's rows of tabs and commands, separated from their neighbors by thin lines rather than cards or shadows. The icon buttons in a header are 32 points square, with 16-point icons. History has no header, because the branch's row above it, or the title row, says what it would. A header reads from left to right, from what the panel shows to what you can do with it:
 
 - The left side says what the panel shows: a title or a file's path.
 - Any state the panel depends on comes next, as a chip with a small chevron, such as which branches the history includes or which two commits a diff compares.
@@ -90,7 +89,7 @@ The sections under or beside history are panels: plain rectangles with a 44-poin
 
 We sketched several ways to show uncommitted changes. [Decision 15](decisions/0015-uncommitted-changes-as-a-row-in-history.md) chose the row at the top of history for release 1, and these others are worth revisiting now that the real views exist.
 
-- **One review pane for every set of changes**, like the diff panes in the Claude and ChatGPT apps. Chips in the header choose what to compare, such as uncommitted changes, a branch against its base, one commit or a stash, and show the lines added and removed. Every file is a collapsible block in one scrolling diff, with a check for marking it viewed, and a tree of files on the right jumps between them. [Decision 56](decisions/0056-the-panels-show-a-run-of-commits-two-commits-a-branch-or-a-stash.md) put branch review and stashes in the panels under history instead, and the scrolling diff could still come to the diff panel later. Decision 9's text view shows one file at a time, and the [one scroll prototype](../prototypes/one-scroll/README.md) showed that many of them in one scrolling diff are fast enough.
+- **One review pane for every set of changes**, like the diff panes in the Claude and ChatGPT apps. Chips in the header choose what to compare, such as uncommitted changes, a branch against its base, one commit or a stash, and show the lines added and removed. [Decision 56](decisions/0056-the-panels-show-a-run-of-commits-two-commits-a-branch-or-a-stash.md) put branch review and stashes in the panels under history instead, and [decision 189](decisions/0189-show-every-changed-file-in-one-scroll-under-the-message.md) made the files and their diffs one scroll. What's left of the idea is the chips, and a check for marking a file viewed.
 - **Tabs in a panel's header**, from the ChatGPT app's pane for changes, so that several comparisons can stay open at once. Decision 56 compared this with the panels, and left it until there's a real need for several at once.
 
 [Decision 13](decisions/0013-repositories-in-a-sidebar.md) lists the other places we sketched for repositories.

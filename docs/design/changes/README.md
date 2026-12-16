@@ -14,14 +14,15 @@ After those come a prototype of A and B with the same files, A up close (the sma
 
 ## Decided
 
-- **A.** Decided on December 16, 2026. It isn't built yet.
+- **A.** Decided on December 16, 2026, in [decision 189](../../decisions/0189-show-every-changed-file-in-one-scroll-under-the-message.md).
 - **One scroll is fast enough.** [Decision 9](../../decisions/0009-diff-view-uses-textkit-1.md)'s text view shows one file at a time, so [a prototype](../../../prototypes/one-scroll/README.md) put all 12,914 files between two Linux releases in one scroll. A step of scrolling takes about 4 ms, where one file alone takes about 3.
+
+- **A partly staged file** has a second row for what's staged, rather than one diff with both halves in it.
+- **Narrow windows** keep the panels under the graph and the branch's row. There's no board for one.
 
 ## Still to decide
 
-- **Selecting across files.** In the prototype each file is a text of its own, so a selection can't go from one file into the next.
-- **Checkboxes.** [Decision 30](../../decisions/0030-stage-and-commit-beside-history.md) turned them down because they'd be Roga's own state. These show Git's index, so that reason doesn't hold, but a partly staged file now needs one diff with both halves in it.
-- **Narrow windows.** There's no board for a window without room for the pane beside the graph, or for the title row there once A moves the branch into it.
+- **Selecting across files.** Each file is a text of its own, so a selection can't go from one file into the next.
 
 ## Regenerating the boards
 
