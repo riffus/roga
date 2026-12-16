@@ -31,8 +31,9 @@ struct DiffSidesTests {
 
     @Test func theBandsSayWhatsLeftOut() throws {
         let document = DiffTextBuilder.build(try opened(Self.twoHunks))
-        #expect(document.hunkBands.map(\.label) == ["func one()", ""])
         #expect(document.hunkBands.compactMap(\.gap?.words) == ["9 unmodified lines", "26 unmodified lines"])
+        // Nothing of git's header, with the function it says the hunk is in.
+        #expect(document.hunkBands.map(\.label) == ["", ""])
         #expect(document.hunkBands.map(\.line) == [0, 6])
         // Its fill is drawn with its words, and starts at the file's row.
         #expect(document.background(ofRow: 0) == nil)

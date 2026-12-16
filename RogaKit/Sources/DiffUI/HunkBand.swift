@@ -17,9 +17,8 @@ nonisolated struct HunkBand: Sendable, Hashable {
     /// The index of the hunk's header among the patch's lines, which is how the
     /// commands for a hunk name it.
     var line: Int
-    /// What the band says: the header as git prints it, or with a gap, only where
-    /// in the file the hunk is.
-    var label: String
+    /// The header as git prints it, which a band without a gap says.
+    var label = ""
     /// What the patch leaves out before the hunk, for a band that says that
     /// rather than git's header.
     var gap: Gap?
@@ -96,7 +95,8 @@ nonisolated struct HunkBand: Sendable, Hashable {
 final class HunkHeaders: NSView {
     struct Header: Equatable {
         var label: String
-        /// What the patch leaves out before the hunk, which goes before the label.
+        /// What the patch leaves out before the hunk, which it says in place of
+        /// the label.
         var gap: HunkBand.Gap?
         /// Whether the pointer is on the band, where a press opens the gap.
         var isHovering = false
@@ -135,7 +135,7 @@ final class HunkHeaders: NSView {
         }
         for header in headers where header.box.intersects(dirtyRect) && header.box.width > 0 && !header.isBlank {
             if let gap = header.gap {
-                draw(gap, of: header, in: paragraph)
+                draw(gap, of: header)
                 continue
             }
             NSAttributedString(string: header.label, attributes: [
@@ -149,23 +149,21 @@ final class HunkHeaders: NSView {
     /// The width that the chevrons take before a gap's words.
     private static let chevronRoom: CGFloat = 20
 
-    /// Draws how many unmodified lines there are, in the system's font, and then
-    /// where in the file the hunk is, in the code's.
-    private func draw(_ gap: HunkBand.Gap, of header: Header, in paragraph: NSParagraphStyle) {
+    /// Draws how many unmodified lines there are, in the system's font.
+    private func draw(_ gap: HunkBand.Gap, of header: Header) {
         let color = header.isHovering && gap.count > 0 ? NSColor.labelColor : .secondaryLabelColor
         var left = header.box.minX
         if gap.count > 0 {
             drawChevrons(at: NSPoint(x: left + 5, y: header.box.midY), pointOut: !gap.isOpen, color: color)
             left += Self.chevronRoom
         }
-        let font = NSFont.systemFont(ofSize: min(CGFloat(metrics.codeFont.size), 13))
-        let words = NSMutableAttributedString(string: gap.words, attributes: [.font: font, .foregroundColor: color])
-        if !header.label.isEmpty {
-            words.append(NSAttributedString(string: "   " + header.label, attributes: [.font: metrics.font, .foregroundColor: NSColor.secondaryLabelColor]))
-        }
         let line = NSMutableParagraphStyle()
         line.lineBreakMode = .byTruncatingTail
-        words.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: words.length))
+        let words = NSAttributedString(string: gap.words, attributes: [
+            .font: NSFont.systemFont(ofSize: min(CGFloat(metrics.codeFont.size), 13)),
+            .foregroundColor: color,
+            .paragraphStyle: line,
+        ])
         let height = words.size().height
         let box = NSRect(x: left, y: (header.box.midY - height / 2).rounded(), width: max(0, header.box.maxX - left), height: height)
         words.draw(with: box, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

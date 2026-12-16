@@ -20,7 +20,7 @@ Claude's and Codex's apps show changes as one scroll: each file is a row that op
 
 **A partly staged file has a second row** under its diff, named Staged, with its own check and, once it's opened, the diff of what's staged. That keeps both diffs without mixing them.
 
-**What's left out is a row that opens.** `19 unmodified lines` takes the place of git's `@@` header, with the function the hunk is in after it, and a press shows those lines in place. The buttons for a hunk are still on its row under the pointer.
+**What's left out is a row that opens.** `19 unmodified lines` takes the place of git's `@@` header, and a press shows those lines in place. The buttons for a hunk are still on its row under the pointer. The function that git says the hunk is in was after the count at first. It's often only the type around it, or any line of a text file, and it was cut short whenever the buttons showed, so it's gone.
 
 **A few files start folded:** the ones that are staged, deleted, or change more than 500 lines. Each says how many lines that is. Clicking the row opens it.
 

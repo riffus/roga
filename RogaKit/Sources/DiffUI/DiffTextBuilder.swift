@@ -373,9 +373,7 @@ nonisolated public enum DiffTextBuilder {
                 guard opened.gaps.indices.contains(hunk) else { continue }
                 let gap = opened.gaps[hunk]
                 if gap.count == 0, hunk == 0, !keepsFirstGap { continue }
-                let header = shownBytes(of: patch.bytes[line.text]).bytes
-                let text = plainColumns(of: header) == nil ? shownText(of: header) : String(decoding: header, as: UTF8.self)
-                add(HunkBand(row: lines.count, line: gap.header, label: Self.place(in: text), gap: .init(hunk: hunk, count: gap.count, isOpen: gap.isOpen)), for: line)
+                add(HunkBand(row: lines.count, line: gap.header, gap: .init(hunk: hunk, count: gap.count, isOpen: gap.isOpen)), for: line)
             }
         }
 
@@ -383,13 +381,6 @@ nonisolated public enum DiffTextBuilder {
             bands.append(band)
             let empty = FilePatch.Line(kind: .hunkHeader, text: line.text.lowerBound..<line.text.lowerBound)
             lines.append(contentsOf: repeatElement(empty, count: HunkBand.rowCount))
-        }
-
-        /// What git says after a header's second `@@`: the function or the
-        /// heading that the hunk is in.
-        private static func place(in header: String) -> String {
-            guard let end = header.range(of: " @@", range: (header.firstIndex(of: "+") ?? header.startIndex)..<header.endIndex) else { return "" }
-            return header[end.upperBound...].trimmingCharacters(in: .whitespaces)
         }
     }
 
