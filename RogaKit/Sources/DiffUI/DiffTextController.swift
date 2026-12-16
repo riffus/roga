@@ -9,7 +9,7 @@ public final class DiffTextController: NSObject {
     /// The line numbers and the text.
     public let view: NSView
     public let scrollView: NSScrollView
-    private let textView: DiffTextView
+    let textView: DiffTextView
     private let gutter: LineNumberGutter
     private let sides: SideBySideView
     /// The buttons on a hunk's band: Discard Hunk, then Stage Hunk or Unstage Hunk
@@ -64,6 +64,21 @@ public final class DiffTextController: NSObject {
     public var splitHunk: ((Int) -> Void)? {
         didSet { updateHunkButton() }
     }
+
+    /// Shows the unmodified lines before a hunk, or hides them again, by the
+    /// hunk's place among the patch's, from 0 (decision 189).
+    public var toggleGap: ((Int) -> Void)? {
+        didSet { updateHunkHeaders() }
+    }
+
+    /// The other side of the change, when this shows one side of it. The pointer
+    /// over either is over the hunk in both, and its buttons are on the new side.
+    weak var otherSide: DiffTextController?
+    /// How much of the view's right edge is kept clear of buttons, for a scroller
+    /// that isn't this view's.
+    var trailingRoom: CGFloat = 0
+    /// Says that the text has scrolled, either way.
+    var scrolled: (() -> Void)?
 
     /// Resolves one of a file's conflicts, or puts one back, or nil when the
     /// document showing has none to resolve (decision 60).
@@ -142,7 +157,19 @@ public final class DiffTextController: NSObject {
             button.target = self
             button.action = #selector(hunkButtonPressed)
         }
-        sides.pointerChanged = { [weak self] in self?.updateHunkButton() }
+        sides.pointerChanged = { [weak self] in
+            self?.updateHunkButton()
+            self?.otherSide?.updateHunkButton()
+        }
+        sides.isOnGap = { [weak self] point in self?.gap(atWindowPoint: point) != nil }
+        sides.pressed = { [weak self] point in
+            guard let self, let gap = gap(atWindowPoint: point) else { return }
+            toggleGap?(gap.hunk)
+        }
+        sides.gapMenu = { [weak self] point in
+            guard let self else { return [] }
+            return hunkMenuItems(atTextY: textView.convert(point, from: nil).y)
+        }
         // The scroller shows or hides as the scroll view tiles, which comes after
         // the clip view says it changed size, so the buttons that keep clear of it
         // go again once it has.
@@ -173,11 +200,23 @@ public final class DiffTextController: NSObject {
         updateConflictBars()
     }
 
+    /// Makes this one of many files in one scroll. The view is only as tall as
+    /// the part of the file in sight, so the stack does the scrolling up and down,
+    /// and this still scrolls sideways.
+    func join(_ stack: DiffStackScrollView) {
+        scrollView.hasVerticalScroller = false
+        scrollView.verticalScrollElasticity = .none
+        scrollView.scrollerStyle = .overlay
+        (scrollView as? TilingScrollView)?.stack = stack
+        textView.stack = stack
+    }
+
     /// The gutter doesn't move with the text, so it draws again.
     @objc private func clipViewScrolled() {
         gutter.needsDisplay = true
         updateHunkButton()
         updateConflictBars()
+        scrolled?()
     }
 
     isolated deinit {
@@ -296,7 +335,8 @@ public final class DiffTextController: NSObject {
     /// Shows the buttons for the hunk under the pointer, on its band, and at the edge
     /// of the view, so that they stay put as the text scrolls sideways.
     private func updateHunkButton() {
-        guard sides.isPointerInside, let window = view.window else {
+        let isPointerInside = sides.isPointerInside || otherSide?.sides.isPointerInside == true
+        guard isPointerInside, let window = view.window else {
             for button in hunkButtons {
                 button.isHidden = true
                 button.isHovering = false
@@ -315,6 +355,9 @@ public final class DiffTextController: NSObject {
     /// What can be done to a hunk of the diff showing, in the order its buttons
     /// go along the band.
     private var hunkCommands: [HunkButton.Command] {
+        // With the two sides beside each other, the buttons are at the right edge
+        // of both.
+        if document?.side == .old { return [] }
         var commands: [HunkButton.Command] = []
         if discardHunk != nil { commands.append(.discard) }
         if splitHunk != nil { commands.append(.split) }
@@ -333,11 +376,12 @@ public final class DiffTextController: NSObject {
     /// above its line, and they say which hunk by its header's place in the patch.
     func showHunkButtons(atTextY y: CGFloat) {
         let commands = hunkCommands
-        guard !commands.isEmpty, let row = hunkHeader(atTextY: y), let header = document?.hunkBand(atRow: row)?.line else {
+        guard !commands.isEmpty, let row = hunkHeader(atTextY: y), let hunk = document?.hunkBand(atRow: row) else {
             hideHunkButtons()
             return
         }
-        let content = HunkBand.content(lineHeight: metrics.lineHeight)
+        let header = hunk.line
+        let content = HunkBand.content(lineHeight: metrics.lineHeight, isFilled: hunk.gap != nil)
         let top = textView.textContainerOrigin.y + CGFloat(row) * metrics.lineHeight + content.top
         let band = view.convert(NSRect(x: 0, y: top, width: 1, height: content.height - 1), from: textView)
         let clip = scrollView.contentView
@@ -356,7 +400,7 @@ public final class DiffTextController: NSObject {
             case .stage, .unstage, .squash: stagingHunkButton
             }
         }
-        var right = visible.maxX - scrollerCover(of: visible) - 6
+        var right = visible.maxX - max(scrollerCover(of: visible), trailingRoom) - 6
         for button in shown.reversed() {
             let size = button.size
             button.frame = NSRect(x: right - size.width, y: (band.midY - size.height / 2).rounded(), width: size.width, height: size.height)
@@ -394,13 +438,22 @@ public final class DiffTextController: NSObject {
         let visible = view.convert(clip.bounds, from: clip)
         let end = visible.maxX - scrollerCover(of: visible) - 8
         let buttons = hunkButtons.filter { !$0.isHidden }
-        let top = HunkBand.headingTop(lineHeight: lineHeight)
+        let pointer = view.window.map { $0.mouseLocationOutsideOfEventStream }
+        let hovered = sides.isPointerInside ? pointer.flatMap { gap(atWindowPoint: $0) } : nil
+        // The old side says what's left out, for both.
+        guard document.side != .new else {
+            hunkHeaders.headers = []
+            return
+        }
         hunkHeaders.headers = document.hunkBands.filter { $0.row + HunkBand.rowCount > firstRow && $0.row <= lastRow }.map { band in
+            let top = HunkBand.headingTop(lineHeight: lineHeight, isFilled: band.gap != nil)
             let row = hunkHeaders.convert(NSRect(x: 0, y: origin + CGFloat(band.row) * lineHeight + top, width: 1, height: lineHeight), from: textView)
             let onBand = buttons.filter { $0.header == band.line }.map(\.frame.minX)
             let right = onBand.min().map { $0 - 8 } ?? end
             return HunkHeaders.Header(
                 label: band.label,
+                gap: band.gap,
+                isHovering: band.gap != nil && band.gap == hovered && toggleGap != nil,
                 box: NSRect(x: DiffStyle.bandInset, y: row.minY, width: max(0, right - DiffStyle.bandInset), height: lineHeight)
             )
         }
@@ -439,13 +492,37 @@ public final class DiffTextController: NSObject {
         guard let row = hunkHeader(atTextY: y), let header = document?.hunkBand(atRow: row)?.line else { return [] }
         // The one that takes something away goes last, as in other menus.
         let commands = hunkCommands.filter { $0 != .discard } + hunkCommands.filter { $0 == .discard }
-        return commands.map { command in
+        return gapMenuItems(atTextY: y) + commands.map { command in
             let item = NSMenuItem(title: command.title, action: #selector(hunkMenuItemChosen), keyEquivalent: "")
             item.target = self
             item.tag = header
             item.representedObject = command.rawValue
             return item
         }
+    }
+
+    /// The unmodified lines whose band is at a place in the window, if a press
+    /// there can show or hide them.
+    private func gap(atWindowPoint point: NSPoint) -> HunkBand.Gap? {
+        guard toggleGap != nil, !isCoveredByControl(atWindowPoint: point) else { return nil }
+        let row = Int(((textView.convert(point, from: nil).y - textView.textContainerOrigin.y) / metrics.lineHeight).rounded(.down))
+        guard let document, document.lines.indices.contains(row), document.lines[row].kind == .hunkHeader,
+              let gap = document.hunkBand(atRow: row)?.gap, gap.count > 0
+        else { return nil }
+        return gap
+    }
+
+    /// Showing the lines left out before a hunk, from anywhere in the hunk.
+    private func gapMenuItems(atTextY y: CGFloat) -> [NSMenuItem] {
+        guard toggleGap != nil, let row = hunkHeader(atTextY: y), let gap = document?.hunkBand(atRow: row)?.gap, gap.count > 0 else { return [] }
+        let item = NSMenuItem(title: (gap.isOpen ? "Hide " : "Show ") + gap.words, action: #selector(gapMenuItemChosen), keyEquivalent: "")
+        item.target = self
+        item.tag = gap.hunk
+        return [item]
+    }
+
+    @objc private func gapMenuItemChosen(_ item: NSMenuItem) {
+        toggleGap?(item.tag)
     }
 
     @objc private func hunkMenuItemChosen(_ item: NSMenuItem) {
@@ -456,6 +533,10 @@ public final class DiffTextController: NSObject {
     // MARK: Conflicts
 
     private func isCovered(atWindowPoint point: NSPoint) -> Bool {
+        isCoveredByControl(atWindowPoint: point) || gap(atWindowPoint: point) != nil
+    }
+
+    private func isCoveredByControl(atWindowPoint point: NSPoint) -> Bool {
         let inView = view.convert(point, from: nil)
         let controls: [NSView] = conflictBars + hunkButtons
         return controls.contains { !$0.isHidden && $0.frame.contains(inView) }
@@ -610,6 +691,11 @@ public final class DiffTextController: NSObject {
         textView.needsDisplay = true
     }
 
+    /// Where a row starts, from the top of the view when it shows all of its text.
+    static func top(ofRow row: Int, in font: CodeFont) -> CGFloat {
+        inset + CGFloat(row) * DiffMetrics.of(font).lineHeight
+    }
+
     /// Brings the match the search is at into view, with some of what's around it.
     public func scrollToCurrentMatch() {
         guard let document, let match = currentMatch else { return }
@@ -651,6 +737,22 @@ private final class TilingScrollView: NSScrollView {
         super.tile()
         tiled?()
     }
+
+    /// The scroll that this file is one of many in, which takes the pointer's
+    /// scrolling up and down.
+    weak var stack: DiffStackScrollView?
+
+    override func scrollWheel(with event: NSEvent) {
+        if let stack, !stack.leavesSideways(event, canScroll: canScrollSideways) {
+            stack.scrollWheel(with: event)
+        } else {
+            super.scrollWheel(with: event)
+        }
+    }
+
+    private var canScrollSideways: Bool {
+        (documentView?.frame.width ?? 0) > contentView.bounds.width + 0.5
+    }
 }
 
 /// Puts the gutter on the left and the text in the rest, and the hunks' headers and
@@ -664,6 +766,12 @@ private final class SideBySideView: NSView {
     /// Says that the pointer moved, or came or went.
     var pointerChanged: () -> Void = {}
     private(set) var isPointerInside = false
+    /// Whether a place in the window is on a band that opens or closes a gap.
+    var isOnGap: (NSPoint) -> Bool = { _ in false }
+    /// Opens or closes the gap at a place in the window.
+    var pressed: (NSPoint) -> Void = { _ in }
+    /// What right-clicking a gap's band offers.
+    var gapMenu: (NSPoint) -> [NSMenuItem] = { _ in [] }
 
     init(gutter: LineNumberGutter, scrollView: NSScrollView, headers: [NSView], hunkButtons: [HunkButton]) {
         self.gutter = gutter
@@ -685,6 +793,40 @@ private final class SideBySideView: NSView {
             options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
             owner: self
         ))
+    }
+
+    /// A press on a gap's band comes here, whether it's over the gutter or the
+    /// text, so that it doesn't start a selection.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard let hit, hit !== self, !(hit is HunkButton), let superview, isOnGap(superview.convert(point, to: nil)) else { return hit }
+        return self
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isOnGap(event.locationInWindow) else { return super.mouseDown(with: event) }
+        pressed(event.locationInWindow)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let items = gapMenu(event.locationInWindow)
+        guard !items.isEmpty else { return super.menu(for: event) }
+        let menu = NSMenu()
+        menu.allowsContextMenuPlugIns = false
+        items.forEach(menu.addItem)
+        return menu
+    }
+
+    /// Whether the scroll view has an event that came from here, which it hands
+    /// back when it can't scroll that way.
+    private var isScrolling = false
+
+    /// Scrolling over the line numbers or a band scrolls the text too.
+    override func scrollWheel(with event: NSEvent) {
+        guard !isScrolling else { return super.scrollWheel(with: event) }
+        isScrolling = true
+        scrollView.scrollWheel(with: event)
+        isScrolling = false
     }
 
     override func mouseEntered(with event: NSEvent) {

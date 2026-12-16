@@ -1,4 +1,5 @@
 import AppKit
+import ThemeUI
 
 /// The band that starts a hunk: a little space that sets it apart from the hunk
 /// above, then the hunk's header over a thin line, with room for buttons of the
@@ -16,8 +17,26 @@ nonisolated struct HunkBand: Sendable, Hashable {
     /// The index of the hunk's header among the patch's lines, which is how the
     /// commands for a hunk name it.
     var line: Int
-    /// What the band says: the header as git prints it.
+    /// What the band says: the header as git prints it, or with a gap, only where
+    /// in the file the hunk is.
     var label: String
+    /// What the patch leaves out before the hunk, for a band that says that
+    /// rather than git's header.
+    var gap: Gap?
+
+    /// The unmodified lines before a hunk (decision 189).
+    struct Gap: Sendable, Hashable {
+        /// Which hunk, from 0.
+        var hunk: Int
+        var count: Int
+        /// Whether they show, right under the band.
+        var isOpen: Bool
+
+        var words: String {
+            if count == 0 { return hunk == 0 ? "Start of the file" : "No lines between" }
+            return count == 1 ? "1 unmodified line" : "\(count.formatted()) unmodified lines"
+        }
+    }
 
     /// The space above the band's line, about a quarter of its two rows: 8 points
     /// in the usual code font. It gives way in the smallest fonts, so that what's
@@ -28,9 +47,10 @@ nonisolated struct HunkBand: Sendable, Hashable {
     }
 
     /// Where the header and the buttons go, from the top of the band's first row:
-    /// below the gap, down to the line at the bottom.
-    static func content(lineHeight: CGFloat) -> (top: CGFloat, height: CGFloat) {
-        let gap = gap(lineHeight: lineHeight)
+    /// below the gap, down to the line at the bottom. A band that says what's
+    /// left out is filled and has no line, so it uses all of its height.
+    static func content(lineHeight: CGFloat, isFilled: Bool = false) -> (top: CGFloat, height: CGFloat) {
+        let gap = isFilled ? 0 : gap(lineHeight: lineHeight)
         return (gap, lineHeight * CGFloat(rowCount) - gap)
     }
 
@@ -44,8 +64,8 @@ nonisolated struct HunkBand: Sendable, Hashable {
     /// tall, so that they sit on a baseline as a row's text does, centered under
     /// the gap and rounded up the view rather than down, which lines them up with
     /// the words on the band's buttons.
-    static func headingTop(lineHeight: CGFloat) -> CGFloat {
-        let content = content(lineHeight: lineHeight)
+    static func headingTop(lineHeight: CGFloat, isFilled: Bool = false) -> CGFloat {
+        let content = content(lineHeight: lineHeight, isFilled: isFilled)
         return (content.top + (content.height - lineHeight) / 2).rounded(.down)
     }
 }
@@ -57,6 +77,10 @@ nonisolated struct HunkBand: Sendable, Hashable {
 final class HunkHeaders: NSView {
     struct Header: Equatable {
         var label: String
+        /// What the patch leaves out before the hunk, which goes before the label.
+        var gap: HunkBand.Gap?
+        /// Whether the pointer is on the band, where a press opens the gap.
+        var isHovering = false
         /// Where it's drawn, which ends before the band's buttons while they show.
         var box: NSRect
     }
@@ -82,11 +106,58 @@ final class HunkHeaders: NSView {
         let paragraph = metrics.paragraph.mutableCopy() as! NSMutableParagraphStyle
         paragraph.lineBreakMode = .byTruncatingTail
         for header in headers where header.box.intersects(dirtyRect) && header.box.width > 0 {
+            if let gap = header.gap {
+                draw(gap, of: header, in: paragraph)
+                continue
+            }
             NSAttributedString(string: header.label, attributes: [
                 .font: metrics.boldFont,
                 .foregroundColor: NSColor.secondaryLabelColor,
                 .paragraphStyle: paragraph,
             ]).draw(with: header.box, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
+    }
+
+    /// The width that the chevrons take before a gap's words.
+    private static let chevronRoom: CGFloat = 20
+
+    /// Draws how many unmodified lines there are, in the system's font, and then
+    /// where in the file the hunk is, in the code's.
+    private func draw(_ gap: HunkBand.Gap, of header: Header, in paragraph: NSParagraphStyle) {
+        let color = header.isHovering && gap.count > 0 ? NSColor.labelColor : .secondaryLabelColor
+        var left = header.box.minX
+        if gap.count > 0 {
+            drawChevrons(at: NSPoint(x: left + 5, y: header.box.midY), pointOut: !gap.isOpen, color: color)
+            left += Self.chevronRoom
+        }
+        let font = NSFont.systemFont(ofSize: min(CGFloat(metrics.codeFont.size), 13))
+        let words = NSMutableAttributedString(string: gap.words, attributes: [.font: font, .foregroundColor: color])
+        if !header.label.isEmpty {
+            words.append(NSAttributedString(string: "   " + header.label, attributes: [.font: metrics.font, .foregroundColor: NSColor.secondaryLabelColor]))
+        }
+        let line = NSMutableParagraphStyle()
+        line.lineBreakMode = .byTruncatingTail
+        words.addAttribute(.paragraphStyle, value: line, range: NSRange(location: 0, length: words.length))
+        let height = words.size().height
+        let box = NSRect(x: left, y: (header.box.midY - height / 2).rounded(), width: max(0, header.box.maxX - left), height: height)
+        words.draw(with: box, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    /// Two small chevrons, pointing away from each other while there's
+    /// something to open, and at each other once it's open.
+    private func drawChevrons(at center: NSPoint, pointOut: Bool, color: NSColor) {
+        let path = NSBezierPath()
+        for direction in [CGFloat(-1), 1] {
+            let tip = center.y + direction * (pointOut ? 5 : 1.5)
+            let base = center.y + direction * (pointOut ? 2 : 4.5)
+            path.move(to: NSPoint(x: center.x - 3, y: base))
+            path.line(to: NSPoint(x: center.x, y: tip))
+            path.line(to: NSPoint(x: center.x + 3, y: base))
+        }
+        path.lineWidth = 1.2
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        color.setStroke()
+        path.stroke()
     }
 }

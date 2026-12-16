@@ -64,7 +64,7 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
         // This draws the selection, over the backgrounds.
         super.drawBackground(forGlyphRange: glyphs, at: origin)
         if let document {
-            for band in bands {
+            for band in bands where band.gap == nil {
                 draw(band, of: document, at: origin)
             }
         }
