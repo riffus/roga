@@ -271,15 +271,13 @@ private struct SelectionLead: View {
 private struct FilesBar: View {
     let model: RepositoryModel
     @Binding var size: LowerPanelSize
-    @State private var isListShown = false
-    @State private var isHoveringList = false
     @State private var moreOpener = RefMenuOpener()
     @State private var width: CGFloat = 0
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
     @AppStorage(DiffSettings.isSideBySide) private var isSideBySide = false
 
     static let height: CGFloat = 40
-    private static let buttonSize: CGFloat = 28
+    static let buttonSize: CGFloat = 28
     /// How wide the row is when Commit says how many files it's for beside the
     /// message.
     private static let roomForCommitsWords: CGFloat = 560
@@ -288,7 +286,6 @@ private struct FilesBar: View {
     private var find: SelectedFile { model.selectedFile }
     /// Whether the message has scrolled away, so that the row has it.
     private var holdsMessage: Bool { files.isBarHeld && model.showsMessageBox }
-    private var list: FileListModel { model.fileList }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -300,7 +297,7 @@ private struct FilesBar: View {
             if find.isFindShown {
                 findField
             } else {
-                filesButton
+                FilesButton(files: files, list: model.fileList)
                     .layoutPriority(1)
                 if holdsMessage {
                     Rectangle()
@@ -328,54 +325,6 @@ private struct FilesBar: View {
         .background(Palette.surface)
         .accessibilityElement(children: .contain)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onChange(of: list.isFilterShown) { _, isShown in
-            isListShown = isShown
-        }
-        .onChange(of: isListShown) { _, isShown in
-            if isShown { list.showFilter() } else { list.closeFilter() }
-        }
-    }
-
-    // MARK: The files
-
-    private var count: ChangeCount {
-        let lines = files.rows.lazy.compactMap(\.file.lines)
-        return ChangeCount(
-            files: files.rows.count { !$0.isStagedPart },
-            added: lines.reduce(0) { $0 + $1.added },
-            removed: lines.reduce(0) { $0 + $1.removed }
-        )
-    }
-
-    private var filesButton: some View {
-        let count = count
-        return Button {
-            isListShown.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Text(count.filesWords)
-                if count.hasLines { LineCounts(added: count.added, removed: count.removed) }
-                Chevron(pointsDown: true)
-            }
-            .font(.system(size: 12.5))
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 8)
-            .frame(height: Self.buttonSize)
-            .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isListShown ? Palette.buttonPressed : isHoveringList ? Palette.buttonHover : .clear)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHoveringList = $0 }
-        .cardPopover(isPresented: $isListShown, takesKeys: true) {
-            ChangedFilesCard(files: files, list: list) { isListShown = false }
-        }
-        .help("Go to a File (\(RepositoryCommands.filterFilesShortcut.symbols))")
-        .accessibilityLabel("Changed Files")
-        .accessibilityValue(count.spoken)
     }
 
     // MARK: Finding text
@@ -466,6 +415,73 @@ private struct FilesBar: View {
             "Discard all changes…", isDestructive: true, isEnabled: changes.canDiscardEverything(), shortcut: RefMenu.Shortcut(RepositoryCommands.discardAllShortcut)
         ) { changes.askToDiscardEverything() }]
         return entries
+    }
+}
+
+/// How many files there are, which opens the list of them. It's a view of its
+/// own so that the rest of the row changing, such as the message arriving in it,
+/// doesn't build the list again while it's open or as it opens.
+private struct FilesButton: View {
+    let files: StackedFiles
+    let list: FileListModel
+
+    /// The list shows for as long as its filter does, which Filter Files in the
+    /// menu bar shows too.
+    private var isShown: Binding<Bool> {
+        Binding { list.isFilterShown } set: { $0 ? list.showFilter() : list.closeFilter() }
+    }
+
+    var body: some View {
+        let count = count
+        Button {
+            isShown.wrappedValue.toggle()
+        } label: {
+            FilesButtonLabel(count: count, isOpen: list.isFilterShown)
+        }
+        .buttonStyle(.plain)
+        .opensOnPress(isShown)
+        .cardPopover(isPresented: isShown, takesKeys: true) {
+            ChangedFilesCard(files: files, list: list, close: list.closeFilter)
+        }
+        .help("Go to a File (\(RepositoryCommands.filterFilesShortcut.symbols))")
+        .accessibilityLabel("Changed Files")
+        .accessibilityValue(count.spoken)
+        // A window that was narrow can have had its filter open.
+        .onAppear { if list.isFilterShown { list.closeFilter() } }
+    }
+
+    private var count: ChangeCount {
+        let lines = files.rows.lazy.compactMap(\.file.lines)
+        return ChangeCount(
+            files: files.rows.count { !$0.isStagedPart },
+            added: lines.reduce(0) { $0 + $1.added },
+            removed: lines.reduce(0) { $0 + $1.removed }
+        )
+    }
+}
+
+private struct FilesButtonLabel: View {
+    let count: ChangeCount
+    let isOpen: Bool
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(count.filesWords)
+            if count.hasLines { LineCounts(added: count.added, removed: count.removed) }
+            Chevron(pointsDown: true)
+        }
+        .font(.system(size: 12.5))
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, 8)
+        .frame(height: FilesBar.buttonSize)
+        .background {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isOpen ? Palette.buttonPressed : isHovering ? Palette.buttonHover : .clear)
+        }
+        .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
     }
 }
 

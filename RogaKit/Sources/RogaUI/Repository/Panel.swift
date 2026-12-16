@@ -643,9 +643,10 @@ struct PanelSearchField: View {
             guard wantsFocus else { return }
             wantsFocus = false
             // The field can't take the keyboard until it's in the window, which
-            // takes a moment when the command has just shown it.
+            // takes a moment when the command has just shown it. A card's is in
+            // its window as the card opens.
             Task {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(isAtopCard ? 30 : 100))
                 isFocused = true
             }
         }
