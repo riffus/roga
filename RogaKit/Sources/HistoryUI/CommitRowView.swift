@@ -125,7 +125,8 @@ final class CommitCellView: NSView {
         // still has it, until that one gets its own row's.
         guard let label, label.superview === self, let content else { return }
         let layout = CommitRowLayout(content: content, size: bounds.size)
-        let x = min(layout.subjectX + Self.subjectWidth(of: content) + CommitRowLayout.bodyGap, layout.subjectMaxX)
+        let start = content.subject == nil ? layout.subjectX : layout.subjectX + Self.subjectWidth(of: content) + CommitRowLayout.bodyGap
+        let x = min(start, layout.subjectMaxX)
         label.frame = NSRect(x: x, y: 0, width: max(0, layout.subjectMaxX - x), height: bounds.height)
     }
 

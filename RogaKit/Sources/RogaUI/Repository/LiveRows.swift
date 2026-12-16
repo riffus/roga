@@ -1,3 +1,4 @@
+import AgentHooks
 import CommitGraph
 import Foundation
 import GitCore
@@ -21,12 +22,25 @@ struct LiveWorktree: Equatable {
 
     var path: String { facts.worktree.path }
 
+    /// Whether it has uncommitted files, or may have, since git can't list them.
+    private var hasFiles: Bool {
+        facts.uncommittedFiles > 0 || facts.statusFailure != nil
+    }
+
+    /// What history says about its agents. One that finished and left no
+    /// uncommitted files has nothing there for anyone to look at, so history
+    /// leaves it out, unless its turn ended with an error (decision 188).
+    var historyAgent: AgentLine? {
+        guard let agent, hasFiles || agent.agents.contains(where: { $0.phase != .finished(failed: false) }) else { return nil }
+        return agent
+    }
+
     /// Whether it has a row of its own: while it has uncommitted files or git
-    /// can't list them, while an agent there has something to say, and always
-    /// for a jj workspace, whose working copy is a change even before it
+    /// can't list them, while history says something about an agent there, and
+    /// always for a jj workspace, whose working copy is a change even before it
     /// changes a file, as `jj log` has it (decision 142).
     var isLive: Bool {
-        facts.uncommittedFiles > 0 || facts.statusFailure != nil || agent != nil || facts.worktree.jjWorkspace != nil
+        hasFiles || historyAgent != nil || facts.worktree.jjWorkspace != nil
     }
 
     /// Whether the window can show it, which it can't while the worktree is
@@ -46,15 +60,15 @@ struct LiveWorktree: Equatable {
 
     /// How much it needs someone, the most first, which decides the rows that
     /// stay when there are too many: an agent that waits, then conflicts, then
-    /// an agent at work, then one that finished, then uncommitted files, then
-    /// a jj workspace with nothing in it.
+    /// an agent at work, then one that finished and left files or an error, then
+    /// uncommitted files, then a worktree with nothing to look at.
     var urgency: Int {
-        switch agent?.summary.state {
+        switch historyAgent?.summary.state {
         case .waiting: return 0
         case _ where hasConflicts: return 1
         case .working: return 2
         case .finished: return 3
-        case nil: return facts.uncommittedFiles > 0 || facts.statusFailure != nil ? 4 : 5
+        case nil: return hasFiles ? 4 : 5
         }
     }
 }
@@ -91,6 +105,7 @@ extension LiveWorktree {
     /// uncommitted (decision 181). A jj change with conflicts has its mark and
     /// Resolve… there instead, unless an agent waits for someone.
     var historyWords: LiveRowWords? {
+        guard historyAgent != nil else { return nil }
         if facts.worktree.jjWorkspace != nil, hasConflicts, !isWaiting { return nil }
         return LiveRowWords(self)
     }
@@ -319,10 +334,20 @@ extension RepositoryModel {
     }
 
     /// What an agent says in a worktree's row, which the row shows after how
-    /// many files are uncommitted, or nil when it has none to show.
+    /// many files are uncommitted, if any are, or nil when it has none to show.
     func agentWords(atRow row: Int) -> LiveRowWords? {
         guard fileScope == nil, topRows.indices.contains(row), let path = topRows[row].worktree else { return nil }
         return liveWorktree(path)?.historyWords
+    }
+
+    /// Whether what an agent says is all a worktree's row says, besides a jj
+    /// workspace's badge: while nothing there is uncommitted, which the row's
+    /// smaller dot says already (decision 188).
+    func agentLeads(in worktree: LiveWorktree) -> Bool {
+        let facts = worktree.facts
+        guard worktree.historyWords != nil, facts.uncommittedFiles == 0, facts.statusFailure == nil else { return false }
+        guard facts.worktree.jjWorkspace != nil else { return facts.unfinished == nil }
+        return !facts.isStale && (worktree.path != self.worktree || resolvingChange == nil)
     }
 
     /// Whether the rows say whose they are, which takes more than one worktree.
@@ -340,12 +365,15 @@ extension RepositoryModel {
                 isWarning: true
             )
         }
-        let files = Self.filesTitle(worktree.facts.uncommittedFiles)
+        if agentLeads(in: worktree) { return CommitRowContent(shortID: "") }
         let isWarning = unfinished?.hasConflicts == true
+        // What's underway and what the agent does say enough with no files.
+        let saysFiles = worktree.facts.uncommittedFiles > 0 || worktree.historyWords == nil || unfinished?.verb == nil
+        let files = saysFiles ? Self.filesTitle(worktree.facts.uncommittedFiles) : nil
         return CommitRowContent(
             shortID: "",
             subject: isWarning ? unfinished?.title : [unfinished?.verb, files].compactMap(\.self).joined(separator: " · "),
-            body: isWarning ? "· \(files)" : nil,
+            body: isWarning ? files.map { "· \($0)" } : nil,
             isWarning: isWarning
         )
     }
@@ -375,10 +403,12 @@ extension RepositoryModel {
         let description = workspace?.subject ?? ""
         let badges = workspace.map { [CommitRowContent.Badge(title: $0.name + "@", kind: isOwn ? .currentWorkspace : .workspace)] } ?? []
         let filesFirst = files.prefix(1).uppercased() + files.dropFirst()
-        // What an agent says follows the files, as in a git worktree's row, and
-        // takes the description's room and the conflict's.
+        // What an agent says follows the files, or the badge with none, as in
+        // a git worktree's row, and takes the description's room and the
+        // conflict's.
         if fileScope == nil, worktree.historyWords != nil {
-            return CommitRowContent(shortID: "", badges: badges, subject: resolving ?? filesFirst, body: description.isEmpty ? nil : description)
+            let subject = agentLeads(in: worktree) ? nil : resolving ?? filesFirst
+            return CommitRowContent(shortID: "", badges: badges, subject: subject, body: description.isEmpty ? nil : description)
         }
         let subject = resolving ?? description
         return CommitRowContent(

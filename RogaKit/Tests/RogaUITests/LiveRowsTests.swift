@@ -32,8 +32,43 @@ struct LiveRowsTests {
         #expect(!Self.worktree("a").isLive)
         #expect(Self.worktree("a", files: 1).isLive)
         #expect(Self.worktree("a", agent: .working).isLive)
-        #expect(Self.worktree("a", agent: .finished(failed: false)).isLive)
         #expect(!Self.worktree("a", agent: .idle).isLive)
+    }
+
+    /// An agent that finished and left nothing uncommitted has nothing in
+    /// history for anyone to look at (decision 188).
+    @Test func aFinishedAgentShowsOnlyWithChanges() {
+        let clean = Self.worktree("a", agent: .finished(failed: false))
+        #expect(!clean.isLive)
+        #expect(clean.historyWords == nil)
+        // The refs card lists every worktree, and still says so there.
+        #expect(clean.cardWords != nil)
+        let changed = Self.worktree("a", files: 1, agent: .finished(failed: false))
+        #expect(changed.isLive)
+        #expect(changed.historyWords != nil)
+        // Git can't say that there's nothing there.
+        var unknown = clean
+        unknown.facts.statusFailure = "fatal: index file corrupt"
+        #expect(unknown.historyWords != nil)
+        // One that needs someone shows with or without changes.
+        for phase in [AgentPhase.working, .waiting(.permission), .waiting(.question), .finished(failed: true)] {
+            #expect(Self.worktree("a", agent: phase).isLive)
+            #expect(Self.worktree("a", agent: phase).historyWords != nil)
+        }
+    }
+
+    /// One session that failed or still works keeps the row for the rest.
+    @Test func aFinishedAgentShowsBesideOneThatNeedsSomeone() {
+        func worktree(_ phases: [AgentPhase]) -> LiveWorktree {
+            var worktree = Self.worktree("a")
+            worktree.agent = AgentLine(phases.enumerated().map { index, phase in
+                WorktreeAgent(id: SessionKey(host: .claude, id: "\(index)"), host: .claude, phase: phase, since: .now)
+            })
+            return worktree
+        }
+        #expect(!worktree([.finished(failed: false), .finished(failed: false)]).isLive)
+        #expect(worktree([.finished(failed: false), .finished(failed: true)]).isLive)
+        #expect(worktree([.finished(failed: false), .working]).isLive)
     }
 
     @Test func everyWorktreeHasARowWhileTheyFit() {
@@ -47,13 +82,16 @@ struct LiveRowsTests {
     @Test func theRowsThatNeedSomeoneStayPastTheLimit() {
         let worktrees = [
             Self.worktree("files", files: 1),
-            Self.worktree("finished", agent: .finished(failed: false)),
+            Self.worktree("finished", files: 1, agent: .finished(failed: false)),
             Self.worktree("working", agent: .working),
             Self.worktree("conflict", files: 1, hasConflicts: true),
             Self.worktree("waiting", agent: .waiting(.permission)),
         ]
         #expect(rows(worktrees) == [.worktree("conflict"), .worktree("waiting"), .more(3)])
         #expect(rows(worktrees, limit: 4) == [.worktree("working"), .worktree("conflict"), .worktree("waiting"), .more(2)])
+        // A clean jj workspace keeps its row once its agent finishes, and
+        // gives way to files.
+        #expect(Self.worktree("clean", agent: .finished(failed: false)).urgency > worktrees[0].urgency)
         #expect(rows(worktrees, showsAll: true) == worktrees.map { .worktree($0.path) } + [.fewer])
     }
 
@@ -231,10 +269,53 @@ struct LiveRowsTests {
         let row = model.rowContent(0)
         #expect(row.dot == .small)
         #expect(row.badges.isEmpty)
-        #expect(row.subject == "No changes")
+        // The smaller dot says that nothing's uncommitted, so the row starts
+        // with what the agent does (decision 188).
+        #expect(row.subject == nil)
+        #expect(model.agentLeads(in: worktrees[detached]))
+        #expect(row.spokenText.hasPrefix("\(worktrees[detached].facts.worktree.title), Claude Code is working"))
         #expect(row.spokenName == worktrees[detached].facts.worktree.title)
         #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
         #expect(row.body?.hasPrefix("Claude Code is working") == true)
+
+        // The row goes once the agent finishes, and stays if it left files.
+        let finished = Self.worktree("a", agent: .finished(failed: false)).agent
+        worktrees[detached].agent = finished
+        worktrees[detached].facts.agent = finished?.summary
+        model.show(liveWorktrees: worktrees)
+        #expect(model.topRows.isEmpty)
+        worktrees[detached].facts.uncommittedFiles = 1
+        model.show(liveWorktrees: worktrees)
+        #expect(model.topRows == [.worktree(worktrees[detached].path)])
+        #expect(model.rowContent(0).subject == "1 changed file")
+        #expect(!model.agentLeads(in: worktrees[detached]))
+        #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
+    }
+
+    /// What's underway still comes before the agent, with no files to count.
+    @Test func aMergeWithNoChangesComesBeforeTheAgent() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one"])
+        worktrees[1].agent = Self.worktree("a", agent: .working).agent
+        worktrees[1].facts.unfinished = UnfinishedWork(work: .merge, conflicts: 0)
+        model.show(liveWorktrees: worktrees)
+        #expect(model.rowContent(0).subject == "Merging")
+        #expect(!model.agentLeads(in: worktrees[1]))
+    }
+
+    /// A clean jj workspace's row starts with its badge, then has the agent.
+    @Test func aCleanWorkspacesAgentFollowsItsBadge() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one"])
+        worktrees[1].facts.worktree.jjWorkspace = "one"
+        model.show(liveWorktrees: worktrees)
+        #expect(model.rowContent(0).subject == "No changes")
+        worktrees[1].agent = Self.worktree("a", agent: .working).agent
+        model.show(liveWorktrees: worktrees)
+        #expect(model.rowContent(0).subject == nil)
+        #expect(model.rowContent(0).badges.map(\.title) == ["one@"])
+        worktrees[1].agent = Self.worktree("a", agent: .finished(failed: false)).agent
+        model.show(liveWorktrees: worktrees)
+        #expect(model.rowContent(0).subject == "No changes")
+        #expect(model.agentWords(atRow: 0) == nil)
     }
 
     /// The commit someone reads stays selected as rows come and go above it.
@@ -354,15 +435,21 @@ struct LiveRowsTests {
         #expect(third.topRows.compactMap(\.worktree).contains(worktrees[2].path))
     }
 
-    /// The row of a clean worktree whose agent has finished stays while someone
-    /// is looking at it.
+    /// The row of a clean worktree whose agent finishes stays while someone is
+    /// looking at it, without the agent's words.
     @Test func aRowStaysWhileItsSelected() async throws {
         var (first, worktrees) = try await makeModel(branches: ["one"])
-        worktrees[1].agent = Self.worktree("a", agent: .finished(failed: false)).agent
+        worktrees[1].agent = Self.worktree("a", agent: .working).agent
         first.show(liveWorktrees: worktrees)
         let second = model(of: worktrees[1], after: first)
         #expect(second.workingTreeRow == 0)
         #expect(second.selectedRows == [0])
+        #expect(second.agentWords(atRow: 0) != nil)
+        worktrees[1].agent = Self.worktree("a", agent: .finished(failed: false)).agent
+        second.show(liveWorktrees: worktrees)
+        #expect(second.workingTreeRow == 0)
+        #expect(second.agentWords(atRow: 0) == nil)
+        #expect(second.rowContent(0).subject == "No changes")
         worktrees[1].agent = nil
         second.show(liveWorktrees: worktrees)
         #expect(second.workingTreeRow == 0)
@@ -403,11 +490,12 @@ struct CommitTableTopRowsTests {
     @MainActor final class List {
         var before = 3
         var labels: [Int: NSView] = [:]
+        var hasSubjects = true
         var selected: [IndexSet] = []
         private(set) lazy var controller = CommitTableController(source: CommitTableController.Source(
             count: { [unowned self] in before + 200 },
             content: { [unowned self] row in
-                var content = CommitRowContent(shortID: "", subject: "\(row - before)", isWorkingTree: row < before)
+                var content = CommitRowContent(shortID: "", subject: hasSubjects ? "\(row - before)" : nil, isWorkingTree: row < before)
                 if row == before - 1 { content.fold = .folded }
                 return content
             },
@@ -493,6 +581,11 @@ struct CommitTableTopRowsTests {
         let layout = CommitRowLayout(content: try #require(cell.content), size: cell.bounds.size)
         #expect(label.frame.minX > layout.subjectX + CommitRowLayout.bodyGap)
         #expect(label.frame.maxX == layout.subjectMaxX)
+        // With no subject, it starts where one would.
+        list.hasSubjects = false
+        list.controller.reloadData()
+        #expect(label.frame.minX == layout.subjectX)
+        list.hasSubjects = true
         list.controller.reloadData()
         #expect(label.superview === cell)
         #expect(list.cell(1) === cell)
