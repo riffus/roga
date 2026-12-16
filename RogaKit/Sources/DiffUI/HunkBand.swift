@@ -104,7 +104,8 @@ final class HunkHeaders: NSView {
         var box: NSRect
         /// What's filled behind a gap's words, as wide as the view.
         var fill: NSRect?
-        /// Whether the other side of the change has the words.
+        /// Whether it's the new side of a change without its old side, which has
+        /// the words.
         var isBlank = false
     }
 

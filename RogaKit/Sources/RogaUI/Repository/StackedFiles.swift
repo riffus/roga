@@ -166,6 +166,8 @@ final class StackedFiles {
         self.commit = commit
         stack.source = self
         stack.focusChanged = { [weak self] in self?.hasKeyboard = $0 }
+        // By then most of the message's Commit button has gone.
+        stack.leadFoot = 28
         stack.barHeldChanged = { [weak self] in self?.isBarHeld = $0 }
         stack.keyPressed = { [weak self] in self?.handle($0) ?? false }
         changes.conflictsChanged = { [weak self] path in self?.readConflictsAgain(of: path) }
@@ -731,19 +733,26 @@ final class StackedFiles {
         }
     }
 
-    /// What the check over all the files says: the files that can be staged are, or
-    /// aren't, or some are.
+    /// What the check over all the files says: they're staged, or aren't, or some
+    /// are. With everything else staged, a file that can't be, as while it has
+    /// conflicts, keeps it from saying that all of them are.
     var checkOfAll: Check? {
         let checks = rows.filter { !$0.isStagedPart }.compactMap(\.check)
         guard !checks.isEmpty else { return nil }
         let usable = checks.filter { $0 != .unavailable }
         if usable.isEmpty { return .unavailable }
-        if usable.allSatisfy({ $0 == .on }) { return .on }
-        return usable.allSatisfy { $0 == .off } ? .off : .partly
+        if usable.allSatisfy({ $0 == .off }) { return .off }
+        return checks.allSatisfy { $0 == .on } ? .on : .partly
+    }
+
+    /// Whether every file that can be staged is, so that the check takes them all
+    /// out again.
+    var isEverythingStaged: Bool {
+        rows.contains { $0.check == .on && !$0.isStagedPart } && rows.allSatisfy { $0.isStagedPart || [.on, .unavailable].contains($0.check) }
     }
 
     func toggleAll() {
-        if checkOfAll == .on { changes.unstageEverything() } else { changes.stageEverything() }
+        if isEverythingStaged { changes.unstageEverything() } else { changes.stageEverything() }
     }
 
     private func hunkCommands(_ row: Row) -> SelectedChanges.HunkCommands {

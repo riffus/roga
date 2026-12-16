@@ -228,6 +228,14 @@ extension DiscardTests {
         #expect(reader.shown?.conflicts?.left == 1)
         #expect(files.shortText(for: key) != nil)
         #expect(files.checkOfAll == .off)
+        #expect(!files.isEverythingStaged)
+
+        files.toggleCheck(StackedFiles.Key(path: "b.txt"))
+        await followed(work)
+        // The conflict keeps it from saying that everything is staged, though
+        // there's nothing more to stage.
+        #expect(files.checkOfAll == .partly)
+        #expect(files.isEverythingStaged)
     }
 
     @Test func aCommitsFilesHaveNoChecks() async throws {

@@ -126,11 +126,14 @@ struct StackedFileRow: View {
                         .truncationMode(.middle)
                 }
                 if let note {
-                    Text(note)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize()
+                    // The name needs the room more.
+                    ViewThatFits(in: .horizontal) {
+                        Text(note)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
             }
         }

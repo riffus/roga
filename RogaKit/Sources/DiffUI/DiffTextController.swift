@@ -427,7 +427,8 @@ public final class DiffTextController: NSObject {
     }
 
     /// Puts the header of each hunk in view on its band, from the view's left edge
-    /// to the band's buttons while they show, or to the scroller.
+    /// to the band's buttons while they show, or to the scroller. With the two
+    /// sides beside each other it goes across both.
     private func updateHunkHeaders() {
         hunkHeaders.metrics = metrics
         guard let document, !document.hunkBands.isEmpty else {
@@ -439,28 +440,46 @@ public final class DiffTextController: NSObject {
         let shown = textView.visibleRect
         let firstRow = Int(((shown.minY - origin) / lineHeight).rounded(.down))
         let lastRow = Int(((shown.maxY - origin) / lineHeight).rounded(.up))
-        let clip = scrollView.contentView
-        let visible = view.convert(clip.bounds, from: clip)
-        let end = visible.maxX - scrollerCover(of: visible) - 8
-        let buttons = hunkButtons.filter { !$0.isHidden }
-        let pointer = view.window.map { $0.mouseLocationOutsideOfEventStream }
-        let hovered = sides.isPointerInside ? pointer.flatMap { gap(atWindowPoint: $0) } : nil
+        let hovered = hoveredGap ?? otherSide?.hoveredGap
+        // The words go on into the new side, which draws the rest of them, as if
+        // the two views were one.
+        let start = document.side == .new ? -(otherSide.map { view.frame.minX - $0.view.frame.minX } ?? 0) : 0
         hunkHeaders.headers = document.hunkBands.filter { $0.row + HunkBand.rowCount > firstRow && $0.row <= lastRow }.map { band in
             let content = band.content(lineHeight: lineHeight)
             let top = band.headingTop(lineHeight: lineHeight)
             let row = hunkHeaders.convert(NSRect(x: 0, y: origin + CGFloat(band.row) * lineHeight + top, width: 1, height: lineHeight), from: textView)
-            let onBand = buttons.filter { $0.header == band.line }.map(\.frame.minX)
-            let right = onBand.min().map { $0 - 8 } ?? end
+            let right = if document.side == .old, let otherSide {
+                otherSide.view.frame.minX - view.frame.minX + otherSide.bandEnd(line: band.line)
+            } else {
+                bandEnd(line: band.line)
+            }
+            let left = start + DiffStyle.bandInset
             return HunkHeaders.Header(
                 label: band.label,
                 gap: band.gap,
                 isHovering: band.gap != nil && band.gap == hovered && toggleGap != nil,
-                box: NSRect(x: DiffStyle.bandInset, y: row.minY, width: max(0, right - DiffStyle.bandInset), height: lineHeight),
+                box: NSRect(x: left, y: row.minY, width: max(0, right - left), height: lineHeight),
                 fill: band.gap == nil ? nil : NSRect(x: 0, y: row.minY - top + content.top, width: view.bounds.width, height: content.height),
-                // The old side says what's left out, for both.
-                isBlank: document.side == .new
+                isBlank: document.side == .new && otherSide == nil
             )
         }
+        // The old side's words end where the new side's buttons start.
+        if document.side == .new { otherSide?.updateHunkHeaders() }
+    }
+
+    /// Where a band's words have to end: before its buttons while they show, or
+    /// before the scroller.
+    private func bandEnd(line: Int) -> CGFloat {
+        if let first = hunkButtons.filter({ !$0.isHidden && $0.header == line }).map(\.frame.minX).min() { return first - 8 }
+        let clip = scrollView.contentView
+        let visible = view.convert(clip.bounds, from: clip)
+        return visible.maxX - scrollerCover(of: visible) - 8
+    }
+
+    /// The gap whose band the pointer is on in this view.
+    private var hoveredGap: HunkBand.Gap? {
+        guard sides.isPointerInside, let window = view.window else { return nil }
+        return gap(atWindowPoint: window.mouseLocationOutsideOfEventStream)
     }
 
     /// How much of the view's right edge an overlay scroller covers. That kind of

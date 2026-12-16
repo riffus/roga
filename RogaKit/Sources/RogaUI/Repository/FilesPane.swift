@@ -290,7 +290,7 @@ private struct FilesBar: View {
     var body: some View {
         HStack(spacing: 2) {
             if let check = files.checkOfAll {
-                let title = check == .on ? "Unstage All" : "Stage All"
+                let title = files.isEverythingStaged ? "Unstage All" : "Stage All"
                 FileCheckBox(check: check, title: title, label: title, shortcut: nil) { files.toggleAll() }
                     .padding(.trailing, 2)
             }

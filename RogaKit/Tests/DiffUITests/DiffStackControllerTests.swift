@@ -120,6 +120,13 @@ struct DiffStackControllerTests {
         #expect(stack.isBarHeld)
         stack.scroll(to: 0)
         #expect(held == [true, false])
+        // It can take over a little before it's at the top.
+        stack.leadFoot = 28
+        stack.scroll(to: 121)
+        #expect(!stack.isBarHeld)
+        stack.scroll(to: 122)
+        #expect(stack.isBarHeld)
+        #expect(stack.bar?.frame.minY == 150)
     }
 
     @Test func aMessageThatGrowsOutOfViewLeavesTheFilesWhereTheyAre() throws {

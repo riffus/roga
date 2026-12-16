@@ -132,7 +132,10 @@ public final class DiffStackController: NSObject {
         }
     }
 
-    /// Whether the bar is held at the top, with the lead out of view.
+    /// How much of the lead can still show at its foot when the bar counts as
+    /// held, for a bar that takes over what the lead has.
+    public var leadFoot: CGFloat = 0
+    /// Whether the lead is out of view, but for its foot.
     public private(set) var isBarHeld = false {
         didSet { if isBarHeld != oldValue { barHeldChanged?(isBarHeld) } }
     }
@@ -380,7 +383,7 @@ public final class DiffStackController: NSObject {
         let visible = scrollView.contentView.bounds
         lead?.frame = NSRect(x: 0, y: 0, width: visible.width, height: leadHeight)
         bar?.frame = NSRect(x: 0, y: max(leadHeight, visible.minY), width: visible.width, height: barHeight)
-        isBarHeld = leadHeight > 0 && visible.minY >= leadHeight
+        isBarHeld = leadHeight > 0 && visible.minY >= leadHeight - leadFoot
 
         let files = filesInView
         guard files.height > 0, let source, let first = index(at: files.minY), let last = index(at: files.maxY - 1) else {
