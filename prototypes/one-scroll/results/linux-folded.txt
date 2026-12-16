@@ -1,0 +1,19 @@
+Adding files as git prints them: 155 steps, median 0.5 ms, 99th percentile 0.7 ms, longest 28.8 ms, over 8.3 ms: 1, over 16.7 ms: 1
+12914 files, 1281082 rows, 14551063 points tall, 254 files folded at first
+First files drawn after 204 ms, all of them after 2872 ms
+Memory: 238 MB
+Scrolling, 6000 points a second: 300 steps, median 3.9 ms, 99th percentile 7.2 ms, longest 17.1 ms, over 8.3 ms: 1, over 16.7 ms: 1, never empty
+Scrolling fast, 40000 points a second: 300 steps, median 3.8 ms, 99th percentile 7.6 ms, longest 8.1 ms, over 8.3 ms: 0, over 16.7 ms: 0, never empty
+Scrolling very fast, 200000 points a second: 180 steps, median 5.0 ms, 99th percentile 11.1 ms, longest 17.4 ms, over 8.3 ms: 5, over 16.7 ms: 1, never empty
+Jumping: 60 steps, median 10.7 ms, 99th percentile 21.7 ms, longest 21.7 ms, over 8.3 ms: 39, over 16.7 ms: 4
+Jumps whose first frame had an empty file: 26 of 60, filled after 31 ms at most
+Checking a file, which folds it: 30 steps, median 7.4 ms, 99th percentile 13.0 ms, longest 13.0 ms, over 8.3 ms: 10, over 16.7 ms: 0
+Taking the check off, which opens it: 30 steps, median 5.9 ms, 99th percentile 8.5 ms, longest 8.5 ms, over 8.3 ms: 1, over 16.7 ms: 0
+Folding every file: 11.0 ms
+Opening every file: 7.9 ms
+The longest file is drivers/gpu/drm/amd/include/asic_reg/gc/gc_11_0_3_sh_mask.h, with 44642 rows
+Jumping to it: 2.9 ms, and its text showed after 683 ms
+Scrolling inside it, 6000 points a second: 300 steps, median 3.1 ms, 99th percentile 6.0 ms, longest 12.5 ms, over 8.3 ms: 1, over 16.7 ms: 0, never empty
+Folding it from inside it: 15.4 ms, opening it again: 6.5 ms
+Diff views made: 5
+Memory: 450 MB

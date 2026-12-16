@@ -1,0 +1,7 @@
+one-file: 44642 rows, text built in 653 ms
+Showing it: 17.1 ms
+Memory: 234 MB
+Scrolling, 6000 points a second: 300 steps, median 2.8 ms, 99th percentile 5.7 ms, longest 10.0 ms, over 8.3 ms: 1, over 16.7 ms: 0
+Scrolling, 40000 points a second: 300 steps, median 2.9 ms, 99th percentile 6.0 ms, longest 9.2 ms, over 8.3 ms: 1, over 16.7 ms: 0
+Jumping: 60 steps, median 7.1 ms, 99th percentile 8.4 ms, longest 8.4 ms, over 8.3 ms: 2, over 16.7 ms: 0
+Memory: 180 MB

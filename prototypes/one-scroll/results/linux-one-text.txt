@@ -1,0 +1,7 @@
+one-text: 1281082 rows, text built in 187 ms
+Showing it: 28.3 ms
+Memory: 638 MB
+Scrolling, 6000 points a second: 300 steps, median 5.1 ms, 99th percentile 7.5 ms, longest 28.0 ms, over 8.3 ms: 2, over 16.7 ms: 1
+Scrolling, 40000 points a second: 300 steps, median 5.2 ms, 99th percentile 8.8 ms, longest 12.7 ms, over 8.3 ms: 3, over 16.7 ms: 0
+Jumping: 60 steps, median 22.1 ms, 99th percentile 248.5 ms, longest 248.5 ms, over 8.3 ms: 58, over 16.7 ms: 50
+Memory: 614 MB
