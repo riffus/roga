@@ -7,40 +7,39 @@ import MenuUI
 import RepositoryEngine
 import SwiftUI
 
-/// One worktree: its history, and the commit and file selected in it. With room
-/// for them, the files and the diff are beside history, and `composer` floats
-/// at its foot (decision 175).
-struct RepositoryView<Composer: View>: View {
+/// One worktree: its history, and what's selected in it. With room for them,
+/// every file and its diff are in one pane beside history (decision 189), with
+/// `status` over it, and otherwise the files and the diff of one are under it.
+struct RepositoryView<Status: View>: View {
     let model: RepositoryModel
     /// Where the files and the diff go.
     let arrangement: PanelArrangement
+    /// Whether the window has room for the pane beside history, whether or not
+    /// that's hidden now, or blame has gone under it.
+    let isWide: Bool
     /// Shows one of the repository's worktrees in the window, by its folder,
     /// with a commit selected in it.
     let showWorktree: (String, ObjectID?) -> Void
     /// How much room the panels under history take, which the window keeps.
     @Binding var lowerPanelSize: LowerPanelSize
-    /// What floats at history's foot while the panels are beside it.
-    @ViewBuilder let composer: Composer
-    /// How much of history's foot the composer covers.
-    @State private var composerHeight: CGFloat = 0
-    /// How wide history is beside the panels, and how tall the files are over
-    /// the diff there, or 0 until someone drags the line.
+    /// What goes over the pane in a wide window.
+    @ViewBuilder let status: Status
+    /// How wide history is beside the pane, or 0 until someone drags the line.
     @AppStorage("historyWidth") private var historyWidth = 0.0
-    @AppStorage("filesHeight") private var filesHeight = 0.0
     @AppStorage("commitPanelHeight") private var commitPanelHeight = 340.0
     /// The same for the row for uncommitted changes, where the diff needs the room
     /// for staging and the message needs it for writing (decision 30). It's 0 until
     /// someone drags it.
     @AppStorage("changesPanelHeight") private var changesPanelHeight = 0.0
     @AppStorage("commitPanelWidth") private var commitPanelWidth = 320.0
-    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
+    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.standard
 
     var body: some View {
         // Handing the panels bindings doesn't count as reading these, so a change
         // to one wouldn't update this view. A worktree that's loading gets other
         // updates that cover for that. One that has already loaded may get none,
         // and a drag would change the saved size and leave the line where it was.
-        let _ = (commitPanelHeight, changesPanelHeight, commitPanelWidth, lowerPanelSize, historyWidth, filesHeight)
+        let _ = (commitPanelHeight, changesPanelHeight, commitPanelWidth, lowerPanelSize, historyWidth)
         content
             .task(id: Showing(worktree: model.worktree, request: model.loadRequest)) {
                 model.updateCommitGraph()
@@ -89,7 +88,6 @@ struct RepositoryView<Composer: View>: View {
             }
         case .loading, .ready:
             let showsChanges = model.selectedChanges.isSelected
-            let isBeside = arrangement == .beside
             PanelSplit(
                 arrangement: arrangement,
                 upperWidth: $historyWidth,
@@ -98,25 +96,19 @@ struct RepositoryView<Composer: View>: View {
                 lowerSize: $lowerPanelSize,
                 upperHeightUntilDragged: Self.historyHeightWithChanges
             ) {
-                // The composer is there from the start, so that the branch
-                // doesn't move once history has loaded.
-                ZStack(alignment: .bottom) {
-                    if model.phase.isReady {
-                        HistoryPanel(model: model, footRoom: isBeside ? composerHeight : 0, showWorktree: showWorktree)
-                    } else {
-                        LoadingHistory(explanation: model.slowHistoryExplanation)
-                            .background(Palette.surface)
-                    }
-                    if isBeside {
-                        composer
-                            .id(model.worktree)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
-                    }
+                if model.phase.isReady {
+                    HistoryPanel(model: model, showWorktree: showWorktree)
+                } else {
+                    LoadingHistory(explanation: model.slowHistoryExplanation)
+                        .background(Palette.surface)
                 }
             } lower: {
-                review(of: model)
-                    // The panels belong to the worktree, and history stays.
-                    .id(model.worktree)
+                VStack(spacing: 0) {
+                    if isWide { status }
+                    review(of: model)
+                }
+                // The panels belong to the worktree, and history stays.
+                .id(model.worktree)
             }
             .environment(\.fileMenu, { [weak model] file in model?.fileMenu(for: file) ?? [] })
             .environment(\.isJJWorkspace, model.isJJWorkspace)
@@ -130,10 +122,12 @@ struct RepositoryView<Composer: View>: View {
             Palette.surface
         } else if let scope = model.fileScope, scope.showing == .blame {
             BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
+        } else if isWide {
+            FilesPane(model: model, size: $lowerPanelSize)
         } else {
-            PanelColumns(arrangement: arrangement, leadingWidth: $commitPanelWidth, leadingHeight: $filesHeight) {
+            PanelColumns(leadingWidth: $commitPanelWidth) {
                 if showsChanges {
-                    ChangesPanel(selection: model.selectedChanges, composer: model.composer, showsBox: arrangement == .under, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
+                    ChangesPanel(selection: model.selectedChanges, composer: model.composer, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
                 } else {
                     CommitPanel(model: model)
                 }
@@ -180,8 +174,6 @@ private struct LoadingHistory: View {
 /// commands.
 struct HistoryPanel: View {
     let model: RepositoryModel
-    /// How much of its foot the composer covers.
-    var footRoom: CGFloat = 0
     let showWorktree: (String, ObjectID?) -> Void
 
     var body: some View {
@@ -197,7 +189,7 @@ struct HistoryPanel: View {
                     if let scope = model.fileScope {
                         FileScopeBar(scope: scope, leave: model.leaveFileScope)
                     }
-                    CommitList(model: model, version: model.historyVersion, selectedRows: model.selectedRows, footRoom: footRoom, showWorktree: showWorktree)
+                    CommitList(model: model, version: model.historyVersion, selectedRows: model.selectedRows, showWorktree: showWorktree)
                 }
             }
         }

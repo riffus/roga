@@ -23,7 +23,7 @@ public struct RepositoryCommands: Commands {
     @AppStorage(SidebarSettings.groupsByOrganization) private var groupsByOrganization = true
     @AppStorage(SidebarSettings.sort) private var sidebarSort = SidebarSort.name
     @AppStorage(SidebarSettings.showsWorktrees) private var sidebarShowsWorktrees = SidebarSettings.showsWorktreesByDefault
-    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
+    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.standard
     @AppStorage(DiffSettings.layout) private var diffLayout = DiffLayout.hunks
     /// The terminal Open in names, such as Open in Rex (decision 168).
     @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal

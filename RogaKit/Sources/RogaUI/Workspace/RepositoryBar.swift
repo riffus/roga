@@ -6,8 +6,9 @@ import MenuUI
 import SwiftUI
 
 /// The repository the window shows, at the start of the row along its top: its
-/// name, which opens a menu of its worktrees, and how many of its agents are
-/// waiting, stopped and finished (decisions 176 and 187).
+/// name, which opens a menu of its worktrees, the branch on screen in a wide
+/// window (decision 189), and how many of its agents are waiting, stopped and
+/// finished (decisions 176 and 187).
 ///
 /// It works out what agents are doing in its own body, so that a mark changing
 /// redraws this rather than the whole window. While one waits, it also
@@ -28,6 +29,8 @@ struct RepositoryBar: View {
     ///
     /// - Returns: What git said if it refused, which the card shows.
     let create: (WorktreeSelection, String) async -> String?
+    /// The branch, after the name, unless it has a row of its own.
+    var branch: TitleRowBranch?
     /// Whether it counts agents. It follows the sidebar's marks, so that
     /// turning agents off hides them here too.
     var marks = AgentMarksSetting()
@@ -39,12 +42,15 @@ struct RepositoryBar: View {
         HStack(spacing: 3) {
             name
                 .layoutPriority(1)
+            if let branch {
+                divider
+                branch
+                    .layoutPriority(1)
+                    // What's on screen of one worktree isn't the next one's.
+                    .id(shown)
+            }
             if !counts.isEmpty {
-                Rectangle()
-                    .fill(Palette.separator)
-                    .frame(width: 1, height: 16)
-                    .padding(.horizontal, 5)
-                    .accessibilityHidden(true)
+                divider
                 TimelineView(WholeMinutes(of: counts.flatMap(\.places).map(\.summary))) { context in
                     // The words go when they don't all fit, and the marks with
                     // their numbers stay.
@@ -56,6 +62,14 @@ struct RepositoryBar: View {
             }
         }
         .background { newWorktreeAtRow }
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Palette.separator)
+            .frame(width: 1, height: 16)
+            .padding(.horizontal, 5)
+            .accessibilityHidden(true)
     }
 
     // MARK: The repository's name

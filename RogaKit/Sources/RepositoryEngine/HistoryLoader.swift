@@ -31,9 +31,22 @@ public struct History: Sendable {
     /// ancestors, for the rows laid out so far (decision 159). It's empty
     /// without jj, and leaves out commits git has that jj hasn't read yet.
     public var immutable = AncestorSet()
+    /// The commits that no remote's branch leads to, for the rows laid out so
+    /// far, up to `HistoryLoader.mostUnpushed` of them. It's empty without any
+    /// remote's branch, since then that's every commit.
+    public var unpushed: Set<Position> = []
+    /// Their lines, which the graph dashes.
+    public var unpushedLines = CommitLines()
 }
 
 extension History {
+    /// Works out which of the rows no remote has, and their lines.
+    fileprivate mutating func markUnpushed(besides pushed: AncestorSet) {
+        guard !pushed.isEmpty else { return }
+        unpushed = Set(rows.lazy.filter { !pushed.contains($0) }.prefix(HistoryLoader.mostUnpushed))
+        unpushedLines = CommitLines(layout: lanes, commits: unpushed)
+    }
+
     /// The same history for another of the repository's worktrees, whose
     /// `HEAD` is all that's different about it: history starts from the same
     /// commits in each one (decision 176). What jj says of the workspace it was
@@ -83,6 +96,10 @@ struct HistoryLoader: Sendable {
     var firstRows = 100
     /// How many rows to put in order between checks for cancellation.
     var rowsPerStep = 65_536
+    /// How many commits can show as not pushed, from the top. Only a history that
+    /// has nothing to do with its remotes has more, and following the lines of
+    /// all of them would take a while.
+    static let mostUnpushed = 10_000
 
     /// Yields the history with its first rows as soon as those are in order,
     /// and then with all of them. Ending the iteration early stops loading.
@@ -160,6 +177,9 @@ struct HistoryLoader: Sendable {
         try lanes.append(top, isComplete: order.isFinished)
         var immutable = AncestorSet(jj?.immutableHeads.compactMap { graph.position(of: $0) } ?? [], count: graph.count)
         try immutable.append(top, in: graph)
+        let remoteTips = refs.refs.filter { $0.kind == .remoteBranch }.compactMap { graph.position(of: $0.peeled) }
+        var pushed = AncestorSet(remoteTips, count: graph.count)
+        try pushed.append(top, in: graph)
         var history = History(
             graph: graph,
             refs: refs,
@@ -172,6 +192,7 @@ struct HistoryLoader: Sendable {
             jj: jj,
             immutable: immutable
         )
+        history.markUnpushed(besides: pushed)
         yield(history)
         guard !history.isComplete else { return }
 
@@ -180,8 +201,10 @@ struct HistoryLoader: Sendable {
             let rows = try order.next(rowsPerStep)
             try history.lanes.append(rows, isComplete: order.isFinished)
             try history.immutable.append(rows, in: graph)
+            try pushed.append(rows, in: graph)
         }
         history.isComplete = true
+        history.markUnpushed(besides: pushed)
         yield(history)
     }
 

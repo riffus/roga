@@ -257,7 +257,7 @@ The frontmatter gives each color in the light appearance, with a `-dark` token f
 
 **Key Characteristics:**
 
-- Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window, except the message box that floats over the graph.
+- Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window.
 - One action color, Ember Orange, used only where a click runs something now.
 - Meaning colors for Git (lanes, branches, what was added or removed, conflict sides) come from the chosen theme, Monokai or Xcode, in both appearances.
 - The system font at explicit Mac point sizes, with 13 as the body size, and SF Mono for anything typed.
@@ -349,23 +349,22 @@ Rows are dense and fixed in height. A history row is 28 points, a sidebar row 32
 
 Spacing comes from a small set of steps: 2, 4, 6, 8, 10, 12, 14 and 16 points, with 8 the most common gap between items in a row and 0 between stacked sections that a line separates. Cards use 10 points above and below and 14 at the sides. Popovers are 280 to 400 points wide with a 16-point inset, and the refs card is 476. Dialogs are 520 points wide, with 16 points above, 18 at the sides and 14 below. Settings is a sheet of 880 by 613 points that separates things with space and no lines (decision 129). A setting that stands on its own leads a group with a semibold name, and the settings that go with it come under it with regular names. Groups are 40 points apart, the settings in a group and a heading and its first row 24, and help sits 4 points under a regular name and 6 under a semibold one. Its sidebar puts 16 more points between groups of pages, and the line under the page's title shows only while the page is scrolled.
 
-There is one breakpoint. The files and the diff are beside history when the middle of the window is at least 677 points wide, and under it otherwise (decision 175). Apart from that, the window resizes its columns and panels, the sidebar hides with the standard button and shortcut, and anything that doesn't fit fades at its edge rather than wrapping.
+There is one breakpoint. When the middle of the window is at least 677 points wide, the files and their diffs are beside history in one scroll, under the message. Otherwise they're under history, with the files beside the diff of one of them (decisions 175 and 189). Apart from that, the window resizes its columns and panels, the sidebar hides with the standard button and shortcut, and anything that doesn't fit fades at its edge rather than wrapping.
 
 ## Elevation & Depth
 
-Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and the sidebar never cast shadows. Depth inside the window comes from one-point separator lines and from steps of gray: the title row and sidebar are a shade darker than the white panels, and cards are a shade darker than the dialog around them. Things that float above the window, such as popovers and the dropdown list, get a shadow, and so does the composer, which floats over the graph that scrolls under it, and so do a few tiny controls that are raised by design: the selected segment and a switch's knob.
+Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and the sidebar never cast shadows. Depth inside the window comes from one-point separator lines and from steps of gray: the title row and sidebar are a shade darker than the white panels, and cards are a shade darker than the dialog around them. Things that float above the window, such as popovers and the dropdown list, get a shadow, and so do a few tiny controls that are raised by design: the selected segment and a switch's knob.
 
 ### Shadow Vocabulary
 
 - **Raised control** (black at 8%, 1-point blur, 1 point down): The selected segment in a segmented control.
 - **Knob** (black at 25%, 1-point blur, 1 point down; the slider's knob is black at 30% with a 1.5-point blur): Switch and slider knobs.
-- **Composer** (black at 14%, 8-point blur, 3 points down, with the card popover's edge shadow; 45% in dark): The message box and the branch's strip at the foot of the graph, with the card popover's 1-point line around them (decision 175). It's fainter than a popover's, because the composer stays.
 - **Card popover** (black at 30%, 12-point blur, 6 points down, with black at 12%, 1-point blur, 1 point down along the edge; 70% and 40% in dark): The refs card, the agent's popover, New Branch, New Worktree, Add Repositories, the identity popover with its keys and New Key, a program's copies, and the agent popover that Generate, Resolve and Fix open, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
 - **System float**: The other popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
 
 ### Named Rules
 
-**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. The composer is the one exception: history scrolls under it, so a line alone would read as the edge of another panel. Nothing else in the window gets one. Settings, which has room to spare, separates its settings with space alone.
+**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. Settings, which has room to spare, separates its settings with space alone.
 
 **The Glow Is Not a Shadow Rule.** The soft glow around the front of an agent's light exists only while the light moves. It isn't used to lift anything.
 
@@ -373,7 +372,7 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 
 Corners are continuous, the Mac's squircle curve, on every rounded shape Roga draws. The radius grows with the size of the thing it rounds: 3 points for a changed word in a diff, 5 for a history badge, 6 for file and refs rows and hunk buttons, 7 for a history selection, outlined and Commit buttons and an agent's outline, 8 for 32-point icon buttons, sidebar rows, fields and dropdowns, 9 for dialog buttons and menu highlights, 10 for segment strips, picker cards and Setup's buttons, and 12 for cards, notices and the dropdown list. A switch and a slider's track are capsules, and knobs, the finished dot and radio buttons are circles.
 
-Lines are one point wide by default, in Separator Gray. A picked card has a two-point ink line (1.5 points on the choice sheets), a destructive outline is one point in Removed Rose, and a mark badge in history has a dashed edge. The graph draws lines 1.5 points wide with round caps, dots with a 4-point radius, and a 6-point ring around the commit `HEAD` is on.
+Lines are one point wide by default, in Separator Gray. A picked card has a two-point ink line (1.5 points on the choice sheets), a destructive outline is one point in Removed Rose, and a mark badge in history has a dashed edge. The graph draws lines 1.5 points wide with round caps, dashed four times a row for what isn't pushed (decision 190), dots with a 4-point radius, and a 6-point ring around the commit `HEAD` is on.
 
 Icons come from Lucide, drawn with strokes on a 24-point grid and turned into custom symbols (decision 24), with Roga's own icons drawn to match. An icon's font size is its width divided by 1.128, so that it fills the frame it's given.
 
@@ -411,7 +410,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Inputs / Fields
 
-- **Style:** Settings fields and dropdowns share one box, 28 points tall with an 8-point radius, filled with Dialog Card gray and no border. Under the pointer the fill moves a step toward the text color, darker in light mode and lighter in dark mode. The panel search field is 32 points tall, white, with a one-point separator border.
+- **Style:** Settings fields and dropdowns share one box, 28 points tall with an 8-point radius, filled with Dialog Card gray and no border. Under the pointer the fill moves a step toward the text color, darker in light mode and lighter in dark mode. The panel search field is 32 points tall, white, with a one-point separator border. At the top of a card, as in the refs card and the list of changed files, a search field has no box: it's a 44-point row with a 14-point magnifying glass, the text, and the card's line under it.
 - **Focus:** a one-point line in the system accent color two points outside the box, with a faint glow of four rings fading from 22% to 3% opacity.
 - **Dropdown list:** a separate floating panel with a 12-point radius and a one-point border, 28-point rows with a 7-point highlight, a check in the accent color, and at most 420 points tall. It opens on the press, as menus do (decision 111).
 - **Switch and slider:** a 34-by-20 capsule switch with a 16-point knob, filled with ink when on and the line gray when off. The slider's track is 4 points tall with an 18-point knob.
@@ -469,7 +468,7 @@ Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevr
 
 - **Don't** use Ember Orange for decoration, for status, or as a lane color, and don't use it on a count whose click Git would refuse.
 - **Don't** use the system accent color for selection. It's for keyboard focus and the history row whose menu is open.
-- **Don't** put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, the refs pill, the composer over the graph and raised controls such as knobs, segments and the selected tab float.
+- **Don't** put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, the refs pill and raised controls such as knobs, segments and the selected tab float.
 - **Don't** mark an agent's work with sparkles, a purple and pink gradient, or a glowing border that moves at rest. An agent's command gets the still orange line and its own words (decision 68).
 - **Don't** use web views, or glass buttons in the window's chrome. Icon buttons are plain icons that get a gray square under the pointer.
 - **Don't** use Logo Orange (`#D54802`) for interface controls. It belongs to the mark, the app icon and the house.

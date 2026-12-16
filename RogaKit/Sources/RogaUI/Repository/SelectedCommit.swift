@@ -81,7 +81,12 @@ final class SelectedCommit {
     private(set) var fromInfo: CommitInfo?
     /// For a stash, the commit `HEAD` was on when it was made.
     private(set) var stashBase: ObjectID?
-    private(set) var files = Files.loading
+    private(set) var files = Files.loading {
+        didSet { if case .loaded = files { listed = subject } }
+    }
+    /// What the files listed belong to, which is the last thing selected until
+    /// the files of the next are read.
+    private(set) var listed: Subject?
     /// Why it couldn't be read.
     private(set) var problem: String?
     /// The file selected in the list, and its patch.
@@ -206,6 +211,7 @@ final class SelectedCommit {
     /// Selects the file `step` places from the selected one among the rows that
     /// show, and stops at the ends of the list.
     func selectFile(by step: Int) {
+        if let stack = selectedFile.stack { return stack.selectFile(by: step) }
         guard case .loaded(let groups) = files,
               let row = rows(of: groups).file(step, from: selectedFile.file?.path, in: selectedFile.group),
               let file = row.file
@@ -216,6 +222,7 @@ final class SelectedCommit {
 
     /// Selects the first file among the rows that show.
     func selectFirstFile() {
+        if let stack = selectedFile.stack { return stack.selectFirstFile() }
         guard case .loaded(let groups) = files, let row = rows(of: groups).firstFile, let file = row.file else { return }
         select(file, in: row.group)
         fileSteps += 1
@@ -399,7 +406,7 @@ final class SelectedCommit {
             // A filter that leaves none of them leaves the diff panel its first.
             if let preferredPath, let (file, group) = Self.file(preferredPath, in: groups) {
                 select(file, in: group)
-            } else if let row = rows(of: groups).firstFile, let file = row.file {
+            } else if selectedFile.stack == nil, let row = rows(of: groups).firstFile, let file = row.file {
                 select(file, in: row.group)
             } else if let first = groups.first(where: { !$0.files.isEmpty }) {
                 selectedFile.show(first.files[0], from: first.source)

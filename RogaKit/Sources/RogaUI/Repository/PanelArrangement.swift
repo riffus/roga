@@ -1,20 +1,20 @@
 import SwiftUI
 
 /// Where the review goes, which is the files of what's selected in history and
-/// the diff of one of them (decision 175).
+/// their diffs (decision 175).
 ///
-/// Beside history, the graph has the window's whole height, with the composer
-/// floating at its foot. There's no room for that in a narrow window, where
-/// the review goes under history, the branch has its row over it, and the
-/// message box is under the files.
+/// Beside history, the graph has the window's whole height, and the review is
+/// one pane, with the message over the files (decision 189). There's no room for
+/// that in a narrow window, where the review goes under history, the branch has
+/// its row over it, and the message box is under the files.
 enum PanelArrangement: Equatable {
     /// Under history, with the files beside the diff.
     case under
-    /// Beside history, with the files over the diff.
+    /// Beside history, with each file's diff under its row.
     case beside
 
     /// The narrowest history gets beside the review. It keeps room for a
-    /// commit's subject after a few lanes, and for the composer's buttons.
+    /// commit's subject after a few lanes.
     nonisolated static let minimumHistoryWidth = 320.0
     /// The narrowest the review gets beside history, which is what the diff
     /// had under history in a new window while the refs had a panel beside it
@@ -27,13 +27,6 @@ enum PanelArrangement: Equatable {
     /// the most it takes, so that a wide window's room goes to the diff.
     nonisolated static let historyShare = 0.43
     nonisolated static let widestHistoryUntilDragged = 500.0
-
-    /// The shortest the files and the diff get while the files are over it:
-    /// a header and a few rows or lines.
-    nonisolated static let minimumFilesHeight = 120.0
-    nonisolated static let minimumDiffHeight = 160.0
-    /// How much of the height the files take until someone drags the line.
-    nonisolated static let filesShare = 0.32
 
     /// Whether the middle of the window has room for both, side by side. The
     /// window works it out as it's laid out, away from the main actor.
@@ -49,13 +42,6 @@ enum PanelArrangement: Equatable {
         let widest = max(minimumHistoryWidth, width - review - 1)
         let start = min((width * historyShare).rounded(), widestHistoryUntilDragged)
         return min(max(wanted > 0 ? wanted : start, minimumHistoryWidth), widest)
-    }
-
-    /// How tall the files are over the diff, from how tall someone dragged
-    /// them, or 0 until they do. It leaves the diff its shortest.
-    nonisolated static func filesHeight(_ wanted: Double, in height: Double) -> Double {
-        let tallest = max(minimumFilesHeight, height - minimumDiffHeight - 1)
-        return min(max(wanted > 0 ? wanted : (height * filesShare).rounded(), minimumFilesHeight), tallest)
     }
 }
 

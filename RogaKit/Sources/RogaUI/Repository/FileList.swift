@@ -9,7 +9,7 @@ import SwiftUI
 struct FileListCommands: View {
     let list: FileListModel
     let closeFilter: () -> Void
-    @AppStorage(FileListSettings.layout) private var layout = FileLayout.list
+    @AppStorage(FileListSettings.layout) private var layout = FileLayout.standard
 
     var body: some View {
         Button(list.isFilterShown ? "Close the Filter" : "Filter Files", icon: .search) {
@@ -33,9 +33,10 @@ struct FileListCommands: View {
 }
 
 /// The field for filtering a panel's files, which takes the place of the
-/// panel's title while it's open.
+/// panel's title while it's open, or goes at the top of the card with the files.
 struct FileFilterField: View {
     @Bindable var list: FileListModel
+    var isAtopCard = false
     /// Moves the keyboard to the rows, and down from the selected one.
     let moveDown: () -> Void
     /// Moves the keyboard to the rows, and selects the first.
@@ -50,6 +51,7 @@ struct FileFilterField: View {
             wantsFocus: $list.wantsFilterFocus,
             moveDown: moveDown,
             submit: { _ in selectFirstFile() },
+            isAtopCard: isAtopCard,
             close: close
         )
     }
@@ -444,6 +446,9 @@ struct ChangedFileRow: View {
     var showsFolder = true
     /// What the button at the end of the row does, if it has one.
     var action: FileRowAction?
+    /// The check before the name that stages it, in the card that lists the files
+    /// of one scroll (decision 189).
+    var check: FileCheckBox?
     let select: () -> Void
     @Environment(\.fileMenu) private var fileMenu
 
@@ -462,11 +467,15 @@ struct ChangedFileRow: View {
             action: select
         ) { isShowingButtons in
             content(hidingCounts: isShowingButtons)
-                .padding(.leading, indent(depth))
+                .padding(.leading, indent(depth) + (check == nil ? 0 : 24))
         }
-        .help(description)
-        .accessibilityLabel(description)
+        .help(file.changeDescription)
+        .accessibilityLabel(file.changeDescription)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay(alignment: .leading) {
+            check
+                .padding(.leading, 14 + indent(depth))
+        }
         .background { FolderGuides(depth: depth) }
         .overlay {
             if let fileMenu {
@@ -506,6 +515,7 @@ struct ChangedFileRow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .layoutPriority(1)
+            let location = file.location(showingFolder: showsFolder)
             if !location.isEmpty {
                 Text(location)
                     .font(.system(size: 12))
@@ -514,31 +524,42 @@ struct ChangedFileRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            HStack(spacing: 0) {
-                if file.isSubmodule {
-                    // In place of line counts, which a submodule has none of,
-                    // how its pointer moves, once the submodule has been read.
-                    if let label = file.submoduleLabel {
-                        Text(label.text)
-                            .font(.system(size: 12))
-                            .foregroundStyle(label.isUncommitted ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
-                            .fixedSize()
-                    }
-                } else if let lines = file.lines {
-                    if lines.added + lines.removed > 0 {
-                        // The name gives way in a narrow panel or a deep folder,
-                        // because numbers cut short would say the wrong thing.
-                        LineCounts(added: lines.added, removed: lines.removed)
-                            .font(.system(size: 12))
-                            .fixedSize()
-                    } else if file.oldMode != file.newMode, file.oldMode != 0, file.newMode != 0 {
-                        change("mode")
-                    }
-                } else {
-                    change("binary")
+            FileCounts(file: file)
+                .opacity(hidingCounts ? 0 : 1)
+        }
+    }
+}
+
+/// How much of a file changed, at the end of its row.
+struct FileCounts: View {
+    let file: DiffFile
+    /// Whether a file with lines on only one side says nothing of the other.
+    var hidesZero = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if file.isSubmodule {
+                // In place of line counts, which a submodule has none of,
+                // how its pointer moves, once the submodule has been read.
+                if let label = file.submoduleLabel {
+                    Text(label.text)
+                        .font(.system(size: 12))
+                        .foregroundStyle(label.isUncommitted ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                        .fixedSize()
                 }
+            } else if let lines = file.lines {
+                if lines.added + lines.removed > 0 {
+                    // The name gives way in a narrow panel or a deep folder,
+                    // because numbers cut short would say the wrong thing.
+                    LineCounts(added: lines.added, removed: lines.removed, hidesZero: hidesZero)
+                        .font(.system(size: 12))
+                        .fixedSize()
+                } else if file.oldMode != file.newMode, file.oldMode != 0, file.newMode != 0 {
+                    change("mode")
+                }
+            } else {
+                change("binary")
             }
-            .opacity(hidingCounts ? 0 : 1)
         }
     }
 
@@ -547,32 +568,36 @@ struct ChangedFileRow: View {
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
     }
+}
 
-    /// The file's folder, and where it came from if it moved.
-    private var location: String {
-        let origin = file.oldPath.map { "from " + $0 }
-        return [showsFolder ? String(file.folder) : nil, origin].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+extension DiffFile {
+    /// The file's folder, and where it came from if it moved, as a row says it
+    /// after the name.
+    func location(showingFolder showsFolder: Bool = true) -> String {
+        let origin = oldPath.map { "from " + $0 }
+        return [showsFolder ? String(folder) : nil, origin].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private var description: String {
-        let change = switch file.status {
-        case .added: "Added \(file.path)"
-        case .deleted: "Deleted \(file.path)"
-        case .modified: "Modified \(file.path)"
-        case .renamed: "Renamed \(file.oldPath ?? "") to \(file.path)"
-        case .copied: "Copied \(file.oldPath ?? "") to \(file.path)"
-        case .typeChanged: "File type changed for \(file.path)"
-        case .untracked: "Untracked \(file.path)"
-        case .conflicted: "Conflict in \(file.path)"
-        case .other(let letter): "\(letter) \(file.path)"
+    /// What VoiceOver and a row's tooltip say changed.
+    var changeDescription: String {
+        let change = switch status {
+        case .added: "Added \(path)"
+        case .deleted: "Deleted \(path)"
+        case .modified: "Modified \(path)"
+        case .renamed: "Renamed \(oldPath ?? "") to \(path)"
+        case .copied: "Copied \(oldPath ?? "") to \(path)"
+        case .typeChanged: "File type changed for \(path)"
+        case .untracked: "Untracked \(path)"
+        case .conflicted: "Conflict in \(path)"
+        case .other(let letter): "\(letter) \(path)"
         }
-        guard file.status != .conflicted else { return change }
-        if file.isSubmodule {
-            return change + ", a submodule" + (file.submoduleLabel.map { ", " + $0.spoken } ?? "")
+        guard status != .conflicted else { return change }
+        if isSubmodule {
+            return change + ", a submodule" + (submoduleLabel.map { ", " + $0.spoken } ?? "")
         }
-        guard let lines = file.lines else { return change + ", a binary file" }
+        guard let lines else { return change + ", a binary file" }
         // An untracked file's can be too many to count.
-        if file.status == .untracked, lines.added == 0 { return change }
+        if status == .untracked, lines.added == 0 { return change }
         return change + ", \(lines.added) lines added and \(lines.removed) removed"
     }
 }
@@ -616,13 +641,19 @@ extension DiffFile.Status {
 struct LineCounts: View {
     let added: Int
     let removed: Int
+    /// Whether to leave out a side with no lines.
+    var hidesZero = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("+\(added.formatted())")
-                .foregroundStyle(added > 0 ? Palette.green : Color.secondary)
-            Text("−\(removed.formatted())")
-                .foregroundStyle(removed > 0 ? Palette.red : Color.secondary)
+            if added > 0 || !hidesZero {
+                Text("+\(added.formatted())")
+                    .foregroundStyle(added > 0 ? Palette.green : Color.secondary)
+            }
+            if removed > 0 || !hidesZero {
+                Text("−\(removed.formatted())")
+                    .foregroundStyle(removed > 0 ? Palette.red : Color.secondary)
+            }
         }
     }
 }

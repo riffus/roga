@@ -65,7 +65,8 @@ struct RefsCard: View {
 
     /// As wide as the graph it opens over in a window of 1280 points.
     static let width: CGFloat = 476
-    private static let fieldHeight: CGFloat = 44
+    /// How tall the field is, here and in the card with the changed files.
+    static let fieldHeight: CGFloat = 44
     private static let checkoutHeight: CGFloat = 36
     private static let footHeight: CGFloat = 42
     /// How tall it gets, however tall the window is.

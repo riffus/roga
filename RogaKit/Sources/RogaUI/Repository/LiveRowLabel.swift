@@ -6,7 +6,8 @@ import SwiftUI
 /// What an agent is doing in a worktree, after how many files are uncommitted
 /// in the worktree's row at the top of history (decision 181): a thin line, the
 /// sidebar's mark, what the agent said, with a light running through it while
-/// it works (decision 100), and how long the agent has been at it.
+/// it works (decision 100), and how long the agent has been at it. With nothing
+/// uncommitted the row starts with the mark (decision 188).
 ///
 /// It reads what it says from the model, so a new line from an agent changes
 /// this view and leaves the list alone.
@@ -30,12 +31,13 @@ struct LiveRowLabel: View {
 
     var body: some View {
         if let worktree = model.liveWorktree(worktree), let agent = worktree.agent, let row = worktree.historyWords {
+            let leads = model.agentLeads(in: worktree)
             TimelineView(agent.minutes) { context in
                 // How long goes first when there's little room, since what the
                 // agent says matters more.
                 ViewThatFits(in: .horizontal) {
-                    line(row, agent, now: context.date, showsTime: true)
-                    line(row, agent, now: context.date, showsTime: false)
+                    line(row, agent, leads: leads, now: context.date, showsTime: true)
+                    line(row, agent, leads: leads, now: context.date, showsTime: false)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
@@ -46,13 +48,15 @@ struct LiveRowLabel: View {
         }
     }
 
-    private func line(_ row: LiveRowWords, _ agent: AgentLine, now: Date, showsTime: Bool) -> some View {
+    private func line(_ row: LiveRowWords, _ agent: AgentLine, leads: Bool, now: Date, showsTime: Bool) -> some View {
         HStack(spacing: 7) {
-            // The separators' gray would hardly show on a selected row.
-            Rectangle()
-                .fill(Color.primary.opacity(0.18))
-                .frame(width: 1, height: 14)
-                .padding(.trailing, Self.lineGap - 7)
+            if !leads {
+                // The separators' gray would hardly show on a selected row.
+                Rectangle()
+                    .fill(Color.primary.opacity(0.18))
+                    .frame(width: 1, height: 14)
+                    .padding(.trailing, Self.lineGap - 7)
+            }
             if let mark = row.mark {
                 AgentLineMark(mark: mark, animation: HouseWindowAnimation.forRepository(animationName, on: now))
             }

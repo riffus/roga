@@ -89,6 +89,9 @@ final class RepositoryModel {
     let selectedCommit: SelectedCommit
     /// The worktree's uncommitted changes, when their row is selected.
     let selectedChanges: SelectedChanges
+    /// Every file of what's selected, with its diff, for a window that shows them
+    /// in one scroll (decision 189).
+    let stackedFiles: StackedFiles
     /// What the refs card lists.
     let refs: RefsModel
     /// The branch in the title row, and what can be done with it.
@@ -203,7 +206,7 @@ final class RepositoryModel {
     /// count under the pointer lights up.
     @ObservationIgnored private var fadedCommits: Set<CommitGraph.Position> = []
     /// Their lines in the graph.
-    @ObservationIgnored private var fadedLines = FadedLines()
+    @ObservationIgnored private var fadedLines = CommitLines()
     /// The commits of the selected rows while there's more than one, from the
     /// newest, so that they can be found again when history loads.
     @ObservationIgnored private var selectedCommits: [ObjectID] = []
@@ -540,6 +543,7 @@ final class RepositoryModel {
         self.reportBranchChange = reportBranchChange
         selectedCommit = SelectedCommit(session: session, worktree: worktree)
         selectedChanges = SelectedChanges(session: session, worktree: worktree, selectedFile: selectedCommit.selectedFile, fileList: selectedCommit.fileList)
+        stackedFiles = StackedFiles(session: session, worktree: worktree, changes: selectedChanges, commit: selectedCommit)
         refs = RefsModel(session: session, worktree: worktree)
         branch = BranchModel(session: session, worktree: worktree, fetchesByItself: fetchesByItself, reportBranchChange: reportBranchChange)
         gitFix = GitFixModel(session: session, worktree: worktree)
@@ -548,6 +552,7 @@ final class RepositoryModel {
         selectedChanges.isJJWorkspace = isJJWorkspace
         selectedCommit.selectedFile.isJJWorkspace = isJJWorkspace
         selectedCommit.isJJWorkspace = isJJWorkspace
+        stackedFiles.isJJWorkspace = isJJWorkspace
         branch.isJJWorkspace = isJJWorkspace
         composer.isJJWorkspace = isJJWorkspace
         selectedChanges.jjEdits = jjEdits
@@ -620,6 +625,12 @@ final class RepositoryModel {
         selectedCommit.selectedFile.nameConflicts = { [weak self] labels in
             guard let self else { return ConflictNaming().sides(oursLabel: labels?.ours ?? "HEAD", theirsLabel: labels?.theirs ?? "") }
             return await nameConflicts(labels)
+        }
+        stackedFiles.nameConflicts = selectedCommit.selectedFile.nameConflicts
+        if !isJJWorkspace {
+            stackedFiles.submoduleCommands = SubmoduleCommands(
+                stage: { [weak self] in self?.stageSubmodule($0) }, update: { [weak self] in self?.updateSubmodule($0) }
+            )
         }
         branch.stagedFiles = { [weak self] in self?.stagedFiles ?? 0 }
     }
@@ -1573,7 +1584,7 @@ final class RepositoryModel {
         // The layout grows as history loads, and has more of the lines.
         guard faded != fadedCommits || !faded.isEmpty else { return false }
         fadedCommits = faded
-        fadedLines = history.map { FadedLines(layout: $0.lanes, commits: faded) } ?? FadedLines()
+        fadedLines = history.map { CommitLines(layout: $0.lanes, commits: faded) } ?? CommitLines()
         return true
     }
 
@@ -1958,7 +1969,7 @@ final class RepositoryModel {
         }
     }
 
-    /// Whether there are changes to commit or describe, which the composer says
+    /// Whether there are changes to commit or describe, which the strip over the pane says
     /// while something else is selected. A jj workspace has a working copy
     /// even without any, and one that says and changes nothing isn't waiting.
     var hasChangesWaiting: Bool {
@@ -1989,7 +2000,7 @@ final class RepositoryModel {
     }
 
     /// How many files a worktree has changed since its commit, as its row in
-    /// history and the composer say it (decision 184).
+    /// history and the strip over the pane say it (decision 184).
     static func filesTitle(_ count: Int) -> String {
         switch count {
         case 0: "No changes"
@@ -2070,9 +2081,7 @@ final class RepositoryModel {
             author: text?.author,
             date: text?.date,
             isSigned: text?.isSigned ?? false,
-            lanes: fileScope != nil
-                ? fileLanes(atRow: row)
-                : topLines.adding(to: fadedLines.marking(history.lanes.row(row), at: row), at: row),
+            lanes: fileScope != nil ? fileLanes(atRow: row) : lanes(atRow: row, in: history),
             isPreviewed: previewedCommits.contains(position),
             isFaded: fadedCommits.contains(position),
             isLit: litCommit == .some(id),
@@ -2082,6 +2091,16 @@ final class RepositoryModel {
             stackLine: stackLine(atRow: row + rowOffset),
             isUndescribed: isUndescribed
         )
+    }
+
+    /// The graph in the row of a commit: its own lines, faded for the commits the
+    /// branch is missing and dashed for the ones that aren't pushed, and the
+    /// lines of the worktrees' rows.
+    private func lanes(atRow row: Int, in history: History) -> LaneLayout.Row {
+        var lanes = history.lanes.row(row)
+        lanes = fadedLines.marking(lanes, at: row, \.isFaded)
+        lanes = history.unpushedLines.marking(lanes, at: row, \.isDashed)
+        return topLines.adding(to: lanes, at: row)
     }
 
     /// What a jj change's row says while it has no description, in gray, as
@@ -2522,18 +2541,25 @@ extension RepositoryModel {
     }
 
     /// The graph of a file's history: one line down through its versions, from
-    /// the row for uncommitted changes when it has one.
+    /// the row for uncommitted changes when it has one. It's dashed down from
+    /// that row and from each version that isn't pushed, as in the repository's
+    /// history.
     private func fileLanes(atRow row: Int) -> LaneLayout.Row {
+        func isUnpushed(_ row: Int) -> Bool { history?.unpushed.contains(fileRows[row]) == true }
         var lines: [LaneLayout.Line] = []
-        if row > 0 || showsWorkingTreeRow { lines.append(LaneLayout.Line(top: .column(0), bottom: .commit)) }
-        if row < fileRows.count - 1 { lines.append(LaneLayout.Line(top: .commit, bottom: .column(0))) }
+        if row > 0 || showsWorkingTreeRow {
+            lines.append(LaneLayout.Line(top: .column(0), bottom: .commit, isDashed: row == 0 || isUnpushed(row - 1)))
+        }
+        if row < fileRows.count - 1 {
+            lines.append(LaneLayout.Line(top: .commit, bottom: .column(0), isDashed: isUnpushed(row)))
+        }
         return LaneLayout.Row(column: 0, lines: lines)
     }
 
     /// The row for uncommitted changes in a file's history, which leads down to
     /// its newest version.
     var fileWorkingTreeLanes: LaneLayout.Row {
-        LaneLayout.Row(column: 0, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0))])
+        LaneLayout.Row(column: 0, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0), isDashed: true)])
     }
 
     /// Shows the selected version of the file in its blame, while that's

@@ -8,6 +8,9 @@ import SwiftUI
 /// none of that.
 struct SubmoduleReportView: View {
     let report: SubmoduleReport
+    /// Whether it scrolls itself, rather than being as tall as it needs inside
+    /// something that does.
+    var scrolls = true
     /// Whether the panel is wide enough for each commit's author and date. In a
     /// narrower one they give way, the author first, so that the subject keeps
     /// its room.
@@ -18,48 +21,12 @@ struct SubmoduleReportView: View {
     nonisolated private static let widthForDates = 380.0
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(report.sections) { section in
-                    band(section)
-                    // Rows of one height each, so that a lazy stack knows how
-                    // tall it is, as the lists of files do.
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(section.commits.enumerated()), id: \.element.id) { index, commit in
-                            SubmoduleCommitRow(
-                                commit: commit,
-                                joinsAbove: index > 0,
-                                joinsBelow: index < section.commits.count - 1,
-                                showsAuthor: showsAuthors,
-                                showsDate: showsDates
-                            )
-                        }
-                    }
-                    if section.moreCommits > 0 {
-                        more("and \(section.moreCommits.formatted()) more \(section.moreCommits == 1 ? "commit" : "commits")")
-                    }
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(section.files, id: \.path) { file in
-                            SubmoduleFileRow(file: file)
-                        }
-                    }
-                    if section.moreFiles > 0 {
-                        more("and \(section.moreFiles.formatted()) more \(section.moreFiles == 1 ? "file" : "files")")
-                    }
-                }
-                ForEach(report.notes, id: \.self) { note in
-                    Text(note)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 520, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.top, 10)
-                }
+        Group {
+            if scrolls {
+                ScrollView { sections }
+            } else {
+                sections
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, 12)
         }
         .onGeometryChange(for: [Bool].self) { geometry in
             [geometry.size.width >= Self.widthForAuthors, geometry.size.width >= Self.widthForDates]
@@ -67,6 +34,50 @@ struct SubmoduleReportView: View {
             showsAuthors = room[0]
             showsDates = room[1]
         }
+    }
+
+    private var sections: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(report.sections) { section in
+                band(section)
+                // Rows of one height each, so that a lazy stack knows how
+                // tall it is, as the lists of files do.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(section.commits.enumerated()), id: \.element.id) { index, commit in
+                        SubmoduleCommitRow(
+                            commit: commit,
+                            joinsAbove: index > 0,
+                            joinsBelow: index < section.commits.count - 1,
+                            showsAuthor: showsAuthors,
+                            showsDate: showsDates
+                        )
+                    }
+                }
+                if section.moreCommits > 0 {
+                    more("and \(section.moreCommits.formatted()) more \(section.moreCommits == 1 ? "commit" : "commits")")
+                }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(section.files, id: \.path) { file in
+                        SubmoduleFileRow(file: file)
+                    }
+                }
+                if section.moreFiles > 0 {
+                    more("and \(section.moreFiles.formatted()) more \(section.moreFiles == 1 ? "file" : "files")")
+                }
+            }
+            ForEach(report.notes, id: \.self) { note in
+                Text(note)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 12)
     }
 
     /// The band over a list, with a hunk header's tint, or the tint of a removed

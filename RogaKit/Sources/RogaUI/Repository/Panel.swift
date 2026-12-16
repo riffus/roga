@@ -223,21 +223,12 @@ struct PanelSplit<Upper: View, Lower: View>: View {
 /// Two panels, side by side, with a thin line between them that drags to resize
 /// them. The leading one keeps its width as the window changes size, unless
 /// that would make the trailing one too narrow.
-///
-/// Beside history, the leading one goes over the trailing one instead, and
-/// the line between them drags its height (decision 175).
 struct PanelColumns<Leading: View, Trailing: View>: View {
-    var arrangement = PanelArrangement.under
     @Binding var leadingWidth: Double
-    /// The leading panel's height over the trailing one, or 0 until someone
-    /// has dragged it.
-    @Binding var leadingHeight: Double
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     /// The leading panel's width when the current drag started.
     @State private var widthAtStart: Double?
-    /// The leading panel's height when the current drag started.
-    @State private var heightAtStart: Double?
 
     private static var minimumWidth: Double { 180 }
 
@@ -245,31 +236,20 @@ struct PanelColumns<Leading: View, Trailing: View>: View {
         GeometryReader { geometry in
             let widest = max(Self.minimumWidth, geometry.size.width - Self.minimumWidth - 1)
             let width = min(max(leadingWidth, Self.minimumWidth), widest)
-            let isOver = arrangement == .beside
-            let height = PanelArrangement.filesHeight(leadingHeight, in: geometry.size.height)
-            let stack = isOver ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-            stack {
+            HStack(spacing: 0) {
                 // What's wider than the column runs off its trailing edge, so
                 // that it doesn't move the other panel sideways.
                 leading
-                    .frame(minWidth: isOver ? 0 : nil, maxWidth: isOver ? .infinity : nil, alignment: .leading)
-                    .frame(width: isOver ? nil : width, height: isOver ? height : nil)
-                PanelDivider(axis: isOver ? .vertical : .horizontal) { moved in
-                    if isOver {
-                        let start = heightAtStart ?? height
-                        heightAtStart = start
-                        leadingHeight = PanelArrangement.filesHeight(max(start + moved, 1), in: geometry.size.height)
-                        return
-                    }
+                    .frame(width: width, alignment: .leading)
+                PanelDivider(axis: .horizontal) { moved in
                     let start = widthAtStart ?? width
                     widthAtStart = start
                     leadingWidth = min(max(start + moved, Self.minimumWidth), widest)
                 } ended: {
                     widthAtStart = nil
-                    heightAtStart = nil
                 }
                 trailing
-                    .frame(minWidth: isOver ? 0 : nil, maxWidth: .infinity, maxHeight: .infinity, alignment: isOver ? .leading : .center)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -589,6 +569,7 @@ struct HoverIcon<Icon: View>: View {
 /// The box that opens beside a panel's search button, which looks pressed while
 /// it's open and closes it when pressed again. It's as tall and as round as the
 /// buttons beside it. Its own button clears what's typed, and Escape closes it.
+/// The card with the changed files has the same field without the box.
 struct PanelSearchField: View {
     let prompt: String
     let label: String
@@ -600,11 +581,20 @@ struct PanelSearchField: View {
     var moveDown: (() -> Void)?
     /// What Return does, if anything, and whether Shift was held.
     var submit: ((_ isBackwards: Bool) -> Void)?
+    /// Whether it's the top of a card, where it looks like the refs card's field:
+    /// a magnifying glass and no box, with the card's own line under it.
+    var isAtopCard = false
     let close: () -> Void
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: isAtopCard ? 8 : 5) {
+            if isAtopCard {
+                Icon.search.image
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
@@ -635,26 +625,28 @@ struct PanelSearchField: View {
                     isFocused = true
                 }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.icon)
+                .buttonStyle(.icon(size: isAtopCard ? 24 : 32))
                 .help("Clear")
             }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, text.isEmpty ? 8 : 0)
+        .padding(.leading, isAtopCard ? 0 : 8)
+        .padding(.trailing, isAtopCard || !text.isEmpty ? 0 : 8)
         .frame(height: 32)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Palette.separator)
-                .allowsHitTesting(false)
+        .background {
+            if !isAtopCard {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Palette.surface)
+                    .strokeBorder(Palette.separator)
+            }
         }
         .onChange(of: wantsFocus, initial: true) {
             guard wantsFocus else { return }
             wantsFocus = false
             // The field can't take the keyboard until it's in the window, which
-            // takes a moment when the command has just shown it.
+            // takes a moment when the command has just shown it. A card's is in
+            // its window as the card opens.
             Task {
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: .milliseconds(isAtopCard ? 30 : 100))
                 isFocused = true
             }
         }

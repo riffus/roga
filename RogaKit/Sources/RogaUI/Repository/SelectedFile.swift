@@ -69,7 +69,8 @@ final class SelectedFile {
     /// The text to find in the diff.
     var findText = "" {
         didSet {
-            if findText != oldValue { search() }
+            guard findText != oldValue else { return }
+            if let stack { stack.search(for: findText) } else { search() }
         }
     }
     /// Where that text shows, once it's been looked for.
@@ -128,6 +129,16 @@ final class SelectedFile {
     /// Whether it's a jj workspace's, where a file's changes are the working
     /// copy's (decision 143).
     @ObservationIgnored var isJJWorkspace = false
+
+    /// The files in one scroll, while that's what the window shows (decision
+    /// 189). It reads each file's patch itself, so this only says which file is
+    /// selected, and finding text goes through all of them.
+    @ObservationIgnored weak var stack: StackedFiles? {
+        didSet {
+            guard stack !== oldValue, let file, let source else { return }
+            show(file, from: source)
+        }
+    }
 
     init(session: RepositorySession, worktree: String? = nil) {
         self.session = session
@@ -188,8 +199,9 @@ final class SelectedFile {
         cancelLoading()
         self.file = file
         self.source = source
-        guard let file, let source else {
+        guard let file, let source, stack == nil else {
             shown = nil
+            shownPatch = nil
             isWaiting = false
             return
         }
@@ -213,6 +225,7 @@ final class SelectedFile {
         cancelLoading()
         self.file = file
         self.source = source
+        guard stack == nil else { return }
         if !file.isSubmodule, let note = Self.note(for: file) {
             shown = Shown(file: file, source: source, content: .note(note), isUpdate: true)
             shownPatch = nil
@@ -246,6 +259,7 @@ final class SelectedFile {
 
     /// Hides the box, and stops marking what it found.
     func closeFind() {
+        stack?.endFind()
         isFindShown = false
         findText = ""
         findCloses += 1
@@ -265,6 +279,7 @@ final class SelectedFile {
 
     /// Moves to another match, going around at either end.
     private func step(by step: Int) {
+        if let stack { return stack.findStep(by: step) }
         guard let count = matches?.ranges.count, count > 0 else { return }
         let current = matches?.current ?? (step > 0 ? -1 : 0)
         matches?.current = (current + step + count) % count
@@ -293,17 +308,22 @@ final class SelectedFile {
 
     /// Whether there are any matches to go to.
     var hasMatches: Bool {
-        matches?.ranges.isEmpty == false
+        if let stack { return !stack.matches.isEmpty }
+        return matches?.ranges.isEmpty == false
     }
 
     /// How the search went, once it's looked.
     var matchesNote: String? {
+        if let stack { return stack.matchesNote }
         guard let matches else { return nil }
         guard let current = matches.current else { return "No matches" }
         return "\(current + 1) of \(matches.ranges.count)"
     }
 
-    private var shownDocument: DiffDocument? {
+    private var shownDocument: DiffDocument? { document }
+
+    /// The text showing, when it's text.
+    var document: DiffDocument? {
         if case .patch(let document) = shown?.content { document } else { nil }
     }
 
@@ -316,7 +336,7 @@ final class SelectedFile {
 
     /// Whether there's text to find something in.
     var canFind: Bool {
-        shownDocument != nil
+        stack.map { !$0.rows.isEmpty } ?? (shownDocument != nil)
     }
 
     /// Whether what's showing has another layout to change to, which a patch
@@ -324,7 +344,7 @@ final class SelectedFile {
     /// be short enough. A file's conflicts show in the whole file already, and
     /// a note has no lines.
     var canChangeLayout: Bool {
-        shown?.layout != nil
+        stack.map { !$0.rows.isEmpty } ?? (shown?.layout != nil)
     }
 
     /// The selected file as the panel shows it, when it's a submodule whose
@@ -363,7 +383,7 @@ final class SelectedFile {
     /// What to say about a file whose patch turned out to have no lines, which
     /// the list of files couldn't tell, because it doesn't count every untracked
     /// file's lines and is older than the patch.
-    private static func note(for patch: FilePatch, of file: DiffFile, from source: PatchSource, isJJ: Bool) -> String {
+    static func note(for patch: FilePatch, of file: DiffFile, from source: PatchSource, isJJ: Bool) -> String {
         if patch.isBinary { return binaryFileNote }
         if file.status == .untracked { return "This file is empty." }
         if case .worktree = source {

@@ -9,6 +9,10 @@ enum FileLayout: String, CaseIterable {
     /// The files under their folders, which open and close.
     case tree
 
+    /// How they're laid out until someone chooses. One scroll lists every file
+    /// already, so the card that finds one starts as a tree (decision 189).
+    static let standard = FileLayout.tree
+
     var title: String {
         switch self {
         case .list: "As List"

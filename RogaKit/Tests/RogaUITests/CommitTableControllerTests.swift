@@ -152,31 +152,6 @@ struct CommitTableControllerTests {
         #expect(rows.lowerBound < 50)
     }
 
-    /// Where a row ends, from the top of what the list shows.
-    func bottom(ofRow row: Int, in list: List) -> CGFloat {
-        list.table.rect(ofRow: row).maxY - list.controller.scrollView.contentView.bounds.minY
-    }
-
-    @Test func revealsARowClearOfWhatFloatsOverTheFoot() {
-        let list = List(count: 100)
-        list.controller.footRoom = 120
-        _ = giveHeight(to: list)
-        list.controller.select(row: 50)
-        #expect(bottom(ofRow: 50, in: list) <= 300 - 120)
-        // The last one too, which is at the list's end.
-        list.controller.select(row: 99)
-        #expect(bottom(ofRow: 99, in: list) <= 300 - 120)
-    }
-
-    @Test func aListAtItsEndFollowsWhatFloatsOverItAsThatGetsShorter() {
-        let list = List(count: 100)
-        list.controller.footRoom = 120
-        _ = giveHeight(to: list)
-        list.controller.select(row: 99)
-        list.controller.footRoom = 40
-        #expect(bottom(ofRow: 99, in: list) == CGFloat(300 - 40 - 4))
-    }
-
     @Test func revealsTheLatestSelectionOnceItHasAHeight() {
         let list = List(count: 100)
         list.controller.select(row: 50)

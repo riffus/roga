@@ -5,8 +5,8 @@ import MenuUI
 import RepositoryEngine
 import SwiftUI
 
-/// The branch at the start of the composer's strip, or of the branch's row
-/// while the review is under history: its name, with the branch's icon before
+/// The branch after the repository's name in the title row, or at the start of
+/// the branch's row in a narrow window (decision 189): its name, with the branch's icon before
 /// it, and after it how far the branch is from its upstream, as in `4 ahead, 12
 /// behind ☁ origin` (decisions 133 and 138). A click opens the refs card, on the
 /// press (decisions 111 and 176), and its tooltip has the worktree's folder.
@@ -29,10 +29,12 @@ struct BranchControl: View {
     let actions: WorktreeActions
     /// Shows one of the repository's worktrees in the window.
     let showWorktree: (String, ObjectID?) -> Void
-    /// What shows of how far the branch is from its upstream, after its name.
-    var upstreamShown = UpstreamShown.cutShort
+    /// Whether it's in the row along the top of the window, which is short of
+    /// room. How far the branch is from its upstream is then only in its tooltip
+    /// and the card, and a chevron says there's a card, as after the repository's
+    /// name (decision 189).
+    var isInTitleRow = false
     @State private var isHovering = false
-    @Environment(\.branchCardPlacement) private var cardPlacement
 
     private var branch: BranchModel { model.branch }
     /// What the row says in a jj workspace, in place of a branch, or nil
@@ -49,19 +51,6 @@ struct BranchControl: View {
         }
     }
 
-    /// How the words about the upstream give way when there's little room. The
-    /// tooltip and the card have them either way.
-    enum UpstreamShown {
-        /// They lose their end, as in the branch's row.
-        case cutShort
-        /// They show whole or not at all, as in the composer's strip, which
-        /// often has room for only the first few (decision 175).
-        case wholeOrNot
-        /// They don't show, as in the strip while it has an agent to speak
-        /// of, or a button that says how many commits there are.
-        case hidden
-    }
-
     /// How wide it gets, so that a long name leaves the agent room. The
     /// upstream after the name is cut at its end, so a long upstream loses its
     /// end first.
@@ -76,17 +65,12 @@ struct BranchControl: View {
             Button {
                 showsRefs.wrappedValue.toggle()
             } label: {
-                Group {
-                    switch upstreamShown {
-                    case .cutShort:
-                        label(line: line, pieces: pieces, slot: slot, showsUpstream: true)
-                    case .wholeOrNot:
-                        ViewThatFits(in: .horizontal) {
-                            label(line: line, pieces: pieces, slot: slot, showsUpstream: true)
-                            label(line: line, pieces: pieces, slot: slot, showsUpstream: false)
-                        }
-                    case .hidden:
-                        label(line: line, pieces: pieces, slot: slot, showsUpstream: false)
+                HStack(spacing: 6) {
+                    label(line: line, pieces: pieces, slot: slot, showsUpstream: !isInTitleRow)
+                    if isInTitleRow {
+                        Icon.chevronDown.image
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .font(.system(size: BranchBar.fontSize))
@@ -108,7 +92,7 @@ struct BranchControl: View {
             .accessibilityHint(jj == nil ? "Lists branches, worktrees, tags and stashes" : "Lists bookmarks, workspaces and tags")
             // Roga's own card rather than the system's popover, which zooms
             // in and out from its arrow (decision 139).
-            .cardPopover(isPresented: showsRefs, placement: cardPlacement, motion: .drawer, takesKeys: true) {
+            .cardPopover(isPresented: showsRefs, motion: .drawer, takesKeys: true) {
                 RefsCard(model: model, worktree: worktree, repositoryName: repositoryName, folderName: folderName, actions: actions, showWorktree: showWorktree)
             }
             // Views of their own, since one view shows one popover. Renaming
@@ -116,7 +100,7 @@ struct BranchControl: View {
             // menu bar, and from the row whose menu asked for it otherwise.
             .background {
                 Color.clear
-                    .popover(isPresented: renameBinding(atRow: false), arrowEdge: cardPlacement.arrowEdge) {
+                    .popover(isPresented: renameBinding(atRow: false), arrowEdge: .bottom) {
                         if let start = branch.renameStart {
                             RenameBranchPopover(branch: branch, start: start, close: branch.closeRename)
                         }
@@ -520,9 +504,9 @@ struct BranchButtons: View {
     let showWorktree: (String, ObjectID?) -> Void
     /// Opens jj's operation log, in a jj workspace.
     let showOperationLog: () -> Void
-    /// Whether New Branch has a button. In the composer it's in the branch's
+    /// Whether New Branch has a button. In the title row it's in the branch's
     /// popover instead, and what the button shows hangs from the branch
-    /// (decision 175).
+    /// (decision 189).
     var showsNewBranch = true
 
     var body: some View {
@@ -550,11 +534,10 @@ struct BranchButtons: View {
 /// can't be found (decision 158).
 private struct BookmarkHereCard: View {
     let branch: BranchModel
-    @Environment(\.branchCardPlacement) private var cardPlacement
 
     var body: some View {
         Color.clear
-            .cardPopover(isPresented: isShown(atRow: false), placement: cardPlacement, takesKeys: true) { popover }
+            .cardPopover(isPresented: isShown(atRow: false), takesKeys: true) { popover }
             .background {
                 AnchoredCard(isPresented: isShown(atRow: true), place: branch.newRefPlace, takesKeys: true) { popover }
             }
@@ -659,7 +642,7 @@ private struct NewBranchButton: View {
 /// The popovers for a new branch and a new tag, which hang from the view this
 /// is on, or from the row in history or the refs card whose menu asked
 /// (decision 83). They're on New Branch's button, or on the branch in the
-/// composer, which has no such button (decision 175).
+/// title row, which has no such button (decision 189).
 struct NewRefPopovers: ViewModifier {
     let branch: BranchModel
     let worktree: Worktree
@@ -667,7 +650,6 @@ struct NewRefPopovers: ViewModifier {
     /// Whether the view opens and closes the new branch's card itself, as a
     /// button does.
     var opensOnPress = true
-    @Environment(\.branchCardPlacement) private var cardPlacement
 
     /// Whether the new branch's popover shows at the view rather than a row.
     static func newBranchShowsHere(_ branch: BranchModel) -> Binding<Bool> {
@@ -682,7 +664,7 @@ struct NewRefPopovers: ViewModifier {
         let isAtRow = branch.newRefPlace != nil
         content
         // A card, as the branch's and the agent's popovers are (decision 139).
-        .cardPopover(isPresented: Self.newBranchShowsHere(branch), placement: cardPlacement, takesKeys: true, opensOnPress: opensOnPress) {
+        .cardPopover(isPresented: Self.newBranchShowsHere(branch), takesKeys: true, opensOnPress: opensOnPress) {
             NewBranchPopover(branch: branch, start: start, showWorktree: showWorktree, close: closeNewBranch)
         }
         // On views of their own, because a view is only sure of showing one popover.
@@ -691,7 +673,7 @@ struct NewRefPopovers: ViewModifier {
                 branch.newTagStart != nil && !isAtRow
             } set: { isShown in
                 if !isShown { branch.newTagStart = nil }
-            }, arrowEdge: cardPlacement.arrowEdge) {
+            }, arrowEdge: .bottom) {
                 if let start = branch.newTagStart {
                     NewTagPopover(branch: branch, start: start, close: closeNewTag)
                 }
@@ -1081,8 +1063,8 @@ struct BranchWords: View {
     let branch: BranchModel
     let shown: BranchActivityShown
     /// Whether a short line comes before the first of them, as after the
-    /// branch in its row. On the composer's lip they're on their own
-    /// (decision 175).
+    /// branch in its row. On the strip over the pane they're on
+    /// their own (decision 189).
     var startsWithLine = true
 
     /// The room after the line before Roga's words, so that they start where
@@ -1176,11 +1158,10 @@ struct BranchCounts: View {
     let branch: BranchModel
     let shown: BranchActivityShown
     let switchBranch: (() -> Void)?
-    /// Whether pulling or pushing is what comes next, as it is in the composer
+    /// Whether pulling or pushing is what comes next, as it is in the title row
     /// once there's nothing to commit. The count that runs is then a filled
-    /// button that says so in words, as Commit is (decision 175).
+    /// button that says so in words, as Commit is (decision 189).
     var isNext = false
-    @Environment(\.branchCardPlacement) private var cardPlacement
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1323,7 +1304,7 @@ struct BranchCounts: View {
             branch.newBookmark != nil
         } set: { isShown in
             if !isShown { branch.newBookmark = nil }
-        }, placement: cardPlacement, takesKeys: true) {
+        }, takesKeys: true) {
             if let offer = branch.newBookmark {
                 NewBookmarkPopover(
                     change: offer.change,

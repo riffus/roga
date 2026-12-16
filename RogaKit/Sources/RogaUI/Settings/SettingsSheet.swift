@@ -390,7 +390,7 @@ struct SettingsSheet: View {
     @State private var codeFontFamilies: [String] = []
     @AppStorage(UserDefaults.animatesHouseKey) private var animatesHouse = true
     @AppStorage(UserDefaults.houseAnimationSpeedKey) private var speed = 1.0
-    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
+    @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.standard
     @AppStorage(RefsCardSettings.sort) private var refsSort = RefsModel.Sort.name
     @AppStorage(CommitPanelSettings.collapsesBody) private var collapsesBody = false
     @AppStorage(UserDefaults.fetchesByItselfKey) private var fetchesByItself = true

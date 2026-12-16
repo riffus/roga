@@ -41,7 +41,8 @@ final class LineNumberGutter: NSView {
 
     /// How wide the gutter needs to be for the current document.
     var thickness: CGFloat {
-        (Self.edge + numberWidth * 2 + Self.gap * 2).rounded(.up)
+        let numbers: CGFloat = document?.side == nil ? 2 : 1
+        return (Self.edge + (numberWidth + Self.gap) * numbers).rounded(.up)
     }
 
     init(textView: NSTextView) {
@@ -122,14 +123,20 @@ final class LineNumberGutter: NSView {
                 color.setFill()
                 row.fill(using: .sourceOver)
             }
-            if line.kind == .hunkHeader, let band = document.hunkBand(atRow: index), index == band.row + HunkBand.rowCount - 1 {
+            if line.kind == .hunkHeader, let band = document.hunkBand(atRow: index), band.gap == nil, index == band.row + HunkBand.rowCount - 1 {
                 bandLines.append(CGRect(x: 0, y: row.maxY - 1, width: row.width, height: 1))
             }
             // A conflict's side's numbers stand as high as its lines do.
             let raise = document.conflicts?.rows[index]?.raisesText == true ? metrics.air : 0
             let baseline = -(row.minY + metrics.baseline - raise)
-            add(line.oldNumber, right: oldRight, baseline: baseline)
-            add(line.newNumber, right: newRight, baseline: baseline)
+            // One side of a change has only its own numbers, in one column.
+            switch document.side {
+            case nil:
+                add(line.oldNumber, right: oldRight, baseline: baseline)
+                add(line.newNumber, right: newRight, baseline: baseline)
+            case .old: add(line.oldNumber, right: oldRight, baseline: baseline)
+            case .new: add(line.newNumber, right: oldRight, baseline: baseline)
+            }
             let bar = CGRect(x: 0, y: row.minY, width: Self.barWidth, height: row.height)
             if let conflicts = document.conflicts {
                 let kind = conflicts.rows[index]

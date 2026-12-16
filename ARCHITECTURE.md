@@ -51,6 +51,7 @@ roga/
 │   │   │   ├── Submodule.swift         one of a worktree's submodules, as the refs card lists it
 │   │   │   ├── DiffFile.swift          a file a diff changes, and the lines added and removed
 │   │   │   ├── FilePatch.swift         what a patch changes in a file, line by line
+│   │   │   ├── OpenedPatch.swift       a patch with some of the lines it leaves out put back, decision 189
 │   │   │   ├── ConflictedFile.swift    a file's conflict markers, and the file with some of them resolved, decision 60
 │   │   │   └── Parsing/                one parser per git output format
 │   │   │       ├── ParseError.swift
@@ -84,6 +85,7 @@ roga/
 │   │   │   ├── CommitGraphChain.swift  finding the single file or the split chain
 │   │   │   ├── HistoryOrder.swift      date order and topological order, a few rows at a time
 │   │   │   ├── LaneLayout.swift        the graph's lines in each row, with long ones cut
+│   │   │   ├── CommitLines.swift       which of those lines are some commits', to fade or dash them
 │   │   │   └── WorkingTreeLines.swift  the worktrees' rows, and their lines down to their commits
 │   │   ├── RepositoryEngine/
 │   │   │   ├── RepositoryLocation.swift where a repository's files are, and its hash
@@ -106,6 +108,7 @@ roga/
 │   │   │   ├── BranchDeletion.swift    what deleting a branch would lose, and which of several branches lead to each commit they would lose, decision 121, and deleting it
 │   │   │   ├── WorktreeDeletion.swift  what deleting a linked worktree would lose
 │   │   │   ├── DiffLoader.swift        the files a commit changed or two commits differ in, and their patches
+│   │   │   ├── PatchesLoader.swift     every file's patch from one git, as it prints them, decision 189
 │   │   │   ├── StashContents.swift     a stash's staged, unstaged and untracked files, and a branch's review, decision 56
 │   │   │   ├── Stashes.swift           stashing, and putting back, deleting and branching from a stash, decision 81
 │   │   │   ├── StagedChanges.swift     what's staged, cut down to what an agent can read quickly
@@ -168,6 +171,8 @@ roga/
 │   │   ├── DiffUI/                     AppKit, TextKit 1
 │   │   │   ├── DiffTextController.swift the text view and what's beside it, and handing documents over
 │   │   │   ├── DiffTextView.swift      text that can be selected but not edited
+│   │   │   ├── DiffStackController.swift every changed file in one scroll, with diffs only for the files in view, decision 189
+│   │   │   ├── DiffStackPatch.swift    how many rows one file's patch takes there, and its text, one side or both
 │   │   │   ├── DiffLayoutManager.swift full-width line backgrounds, changed words and matches
 │   │   │   ├── LineNumberGutter.swift  line numbers and the bars beside changed lines
 │   │   │   ├── DiffTextBuilder.swift   attributed text, laid out ahead of time
@@ -179,8 +184,8 @@ roga/
 │   │   ├── RogaUI/                     SwiftUI
 │   │   │   ├── About/                  the About window, its dusk, and the house's moves there (decision 130)
 │   │   │   ├── Agents/                 finding agents, the marks, and what each worktree's agents are doing
-│   │   │   ├── Workspace/              windows, finding git, the sidebar, the saved list of repositories and the update notice
-│   │   │   ├── Repository/             the repository model, panels, the refs card, commit details
+│   │   │   ├── Workspace/              windows, finding git, the sidebar, the title row, the saved list of repositories and the update notice
+│   │   │   ├── Repository/             the repository model, panels, every changed file in one scroll, the refs card, commit details
 │   │   │   ├── Identity/               who commits go out as: the title row's person, the message box's warnings, and the popover (decisions 103 and 105), its Key field's keys as cards (decision 106) with New SSH Key… and New OpenPGP Key… and the faded formats (decision 108), and the commit panel's Signature line (decision 104) with Trust This Key… (decision 107) and the chevron that copies the key or adds it to GitHub (decision 117), and the same popover in a jj repository, which writes jj's config and starts from git's where jj sets nothing (decision 162)
 │   │   │   ├── Dialogs/                the sheet for everything Roga asks or reports, with its command (decision 29)
 │   │   │   ├── House/                  the house's joints, its animations and drawing them (decision 21), and the wordmark
@@ -197,7 +202,7 @@ roga/
 │       ├── AgentHooksTests/            the helper, the socket and what events mean
 │       ├── AskpassTests/               real git and ssh-keygen asking through the helper, and what each question is
 │       ├── AgentEngineTests/           finding agents, their hooks and the commit message, with fake agents
-│       ├── DiffUITests/                the text a patch shows, and handing documents between text views
+│       ├── DiffUITests/                the text a patch shows, handing documents between text views, and many files in one scroll
 │       ├── RogaUITests/                the list of repositories, the models windows keep, and selecting commits and files
 │       ├── TestSupport/                the git the tests run, and the test repositories
 │       └── Fixtures/                   scripts that build test repositories
@@ -321,6 +326,8 @@ Long lines are what make a large graph wide. Linux has about a hundred crossing 
 
 Storing every line of every row would take too much memory, so the layout stores each row's column and color, and the lines that change column or end at an arrow, with their colors. Every 64 rows, it also stores which columns have a line crossing into the row, and their colors. The commit list asks for the lines of the rows it draws, and the layout works out the straight ones from the nearest of those.
 
+**Which commits aren't pushed.** `HistoryLoader` marks what the remotes' branches lead to as the rows come, with an `AncestorSet`, and whatever is left isn't pushed ([decision 190](docs/decisions/0190-dash-the-graph-down-from-what-isnt-pushed.md)). `CommitLines` then finds those commits' lines, the way it does for the commits the checked-out branch is missing, which are faded. A line belongs to the commit it leads down from, and the layout doesn't store which that is, so it follows each one down row by row and skips the rows that can't have any. The renderer dashes them. Each row draws its own part of a line, so a dash is centered on every edge between two rows, and the row below goes on with its other half. On a generated history of a million commits, this took about 80 ms of the 450 it takes to load the rest in the background, and the first screen took as long as before.
+
 **The worktrees' rows.** `WorkingTreeLines` puts a row before the first commit for each worktree that has something going on, and a line from it to the commit that worktree is on ([decision 176](docs/decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)). It works over a finished `LaneLayout` and changes nothing in it, so the rows can come and go without laying history out again. A line takes its commit's own column when nothing is in it on the way down, and otherwise the first column that's free of both the commits' lanes and the other rows' lines. `TopRow.rows` decides which rows show when there are more than fit, and they say what `RepositoryList` already knows from its looks at every worktree for the sidebar, so they run no git of their own.
 
 Each row's graph is as wide as that row's own lines, up to 10 columns, and its text starts right after them. That depends only on the row, so a row looks the same whichever rows are in view, and nothing moves sideways however fast the user scrolls. The columns on the right give way according to the list's width and the widest a graph can be, so that every row shows the same ones. The renderer draws each line and dot in its lane's color, from `GitColors` ([decision 27](docs/decisions/0027-give-the-graph-and-branches-monokais-colors.md)). A line between a dot and another column leaves the dot sideways, stays nearly flat along the middle of the row and turns into the column by the row's edge, which is how Fork draws them. It's one curve whose first control point is 60% of the way across, a value fitted to Fork's lines in a capture. So it crosses the columns between at a right angle, however far it goes. A lane moving over, away from any dot, keeps the curve that leaves and arrives straight up and down. Arrows stop 3 points short of the middle of the row, or a flat line would touch their tips and seem to join them.
@@ -428,6 +435,16 @@ Inline view shows the whole file rather than its hunks ([decision 74](docs/decis
 The list already says when a file has no lines to compare, such as a binary file or one whose mode is all that changed, so Roga doesn't run git for those and says what changed instead. git stops when a patch passes 64 MB, because a file like a data dump could take gigabytes, and the panel says the patch is too large. All 12,914 files that a release of Linux changes come to 45 MB.
 
 As with commits, what's showing stays until the next file's patch is ready, and after 150 ms the panel shows a spinner. Selecting another file or commit cancels the load, which stops git. The patience timers are separate tasks that stop at the same moment, because a cancelled load can take a while to finish, and the next file may already be showing when its timer would go off.
+
+**Every file in one scroll.** In a window with room for it, the pane beside history shows every file's diff at once ([decision 189](docs/decisions/0189-show-every-changed-file-in-one-scroll-under-the-message.md)). `StackedFiles` is its model: one row for each file, with a second one for what's staged of a partly staged file, what's folded, and what each check says. It puts the lists of `SelectedChanges` and the files of `SelectedCommit` in one, and stages and discards through them, so the panels of a narrow window and the pane can't disagree.
+
+`PatchesLoader` reads all the patches with one `git diff-tree -p`, `diff-index --cached -p` or `diff-files -p`, and hands them over in batches as they arrive. A git for each file would take minutes for a release of Linux, and this takes about 3 seconds. Three kinds of file are still read on their own as they come into view: untracked ones, which git compares one at a time, ones whose names git writes in quotes, and whatever comes after the first 64 MB. Conflicted files are read through a `SelectedFile` each, as the diff panel reads its one.
+
+`DiffStackController` places the files. Every row of a diff has the same height and nothing wraps, so a file's height comes from its patch, and nothing has to be laid out to know where the thousandth file goes. Only the files in view have views, which are used again as files go by. A file's diff is the diff panel's own `DiffTextController`, as tall as the part of the file in view. As the stack scrolls, it moves that view and scrolls the text in it by the same amount, so a file of 40,000 lines costs what it does alone. The texts are built away from the main thread, two windows' heights ahead each way, and let go after that. A patch of up to 200 lines is built on the spot, so that it doesn't come in blank. The scroll view turns off responsive scrolling, because AppKit would otherwise draw the text's new place a moment before the views under it move.
+
+The rows, the message and the row of buttons are SwiftUI, in hosting views that the stack places. A row's view gets one file after another, so it reads its file from the model by key. It has to read the list even when its file isn't there, or it wouldn't hear that the file came back.
+
+The lines that a patch leaves out come from the file's whole patch, the one inline view reads, which Roga asks for the first time someone opens one of those rows. `OpenedPatch` puts them after the header of the hunk they go before, so a hunk still starts at its header, and staging it takes the same lines whether they show or not.
 
 **A file's history and blame.** `FileHistoryLoader` lists the commits that changed a file with `git log --follow --no-abbrev --raw --numstat -z HEAD -- <path>`, run in the worktree's folder with `GIT_LITERAL_PATHSPECS`. After each commit's ID comes what `git diff-tree --raw --numstat -z` would print for it, so `FileHistoryParser` hands that to `RawDiffParser`, and each version is a `FileVersion`: the commit and the file as it changed it, with the path it had then and before a rename. A merge prints nothing after its ID, and isn't one of them. `RepositoryModel` keeps the history it already has and lists only those commits, by their places in its graph, and draws them on one straight line of its own rather than from `LaneLayout`, so nothing is laid out again. A version's text is the whole-file patch the diff panel reads for its inline layout, without its removed lines, which also says which lines the version changed, and the file itself through `git cat-file blob` when the commit only moved it. For uncommitted changes it's `git diff-index -p` against `HEAD` in the worktree. `git blame --incremental` prints each run of lines as soon as it knows where they came from, and `BlameParser` reads it a line at a time, so the session yields what it has every 80 ms, and the gutter fills in while the text already shows. Selecting another version cancels the task, which stops git. `BlameTextController` shows the text in a `DiffTextView` with a document built as a diff's is, and `BlameGutter` draws the runs, the line numbers and the bars beside it, finding a row's run by binary search, so a long file costs only the rows in view.
 

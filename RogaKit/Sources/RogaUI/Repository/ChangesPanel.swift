@@ -19,9 +19,6 @@ import SwiftUI
 struct ChangesPanel: View {
     let selection: SelectedChanges
     let composer: CommitComposer
-    /// Whether the message box is under the files. Beside history, the composer
-    /// has it (decision 175).
-    var showsBox = true
     /// Whether the changes can be stashed now, and what stashes them (decision 81).
     var canStash = false
     var stash: () -> Void = {}
@@ -108,18 +105,14 @@ struct ChangesPanel: View {
                         } else {
                             list(changes)
                         }
-                        if showsBox {
-                            CommitBox(composer: composer) { isFocused = true }
-                        }
+                        CommitBox(composer: composer) { isFocused = true }
                     }
                 } else if changes.fileCount == 0 {
                     note("There are no uncommitted changes.")
                 } else {
                     BoxUnderLists {
                         list(changes)
-                        if showsBox {
-                            CommitBox(composer: composer) { isFocused = true }
-                        }
+                        CommitBox(composer: composer) { isFocused = true }
                     }
                     .animation(motion, value: composer.isAmending)
                 }
@@ -237,14 +230,11 @@ struct ChangesPanel: View {
             isFocused = true
             fileList.toggleFolder(path, in: group)
         }
-        .environment(\.fileMenu, { [fileMenu, isJJ, selection] file in
-            let entries = fileMenu?(file) ?? []
-            if isJJ { return entries + Self.jjEntries(file, in: group, selection: selection) }
-            guard SelectedChanges.canIgnore(file, in: group) else { return entries }
-            return entries + [.divider, ignoreEntry(file.path, isFolder: file.path.hasSuffix("/"), in: group, shortcut: RefMenu.Shortcut("i", modifiers: [.option, .command]))]
+        .environment(\.fileMenu, { [fileMenu, selection] file in
+            (fileMenu?(file) ?? []) + selection.fileMenu(for: file, in: group)
         })
         .environment(\.folderMenu, group == .conflicted || isJJ ? nil : { path in
-            [.header(RefMenu.Title(path)), ignoreEntry(path, isFolder: true, in: group)]
+            [.header(RefMenu.Title(path)), selection.ignoreEntry(path, isFolder: true, in: group)]
         })
     }
 
@@ -265,29 +255,6 @@ struct ChangesPanel: View {
         }, instead: { file in
             SelectedChanges.jjCanEdit(file, in: group) ? nil : .nothing
         })
-    }
-
-    /// What a row's menu offers in a jj workspace, each through jj
-    /// (decision 142).
-    private static func jjEntries(_ file: DiffFile, in group: WorktreeChanges.Group, selection: SelectedChanges) -> [RefMenu.Entry] {
-        guard SelectedChanges.jjCanEdit(file, in: group) else { return [] }
-        let canRun = selection.canRunJJEdit
-        return [
-            .divider,
-            .command("Squash into parent", isEnabled: canRun) { selection.jjSquash(file, in: group) },
-            .command("Split into its own change", isEnabled: canRun) { selection.jjSplit(file, in: group) },
-            .divider,
-            .command("Discard changes", isDestructive: true, isEnabled: canRun) { selection.jjDiscard(file, in: group) },
-        ]
-    }
-
-    /// What a row's menu offers for ignoring a file or a folder (decision 131).
-    /// What's under Staged or Unstaged is tracked. A folder under Untracked can
-    /// have tracked files in it too, which the dialog says.
-    private func ignoreEntry(_ path: String, isFolder: Bool, in group: WorktreeChanges.Group, shortcut: RefMenu.Shortcut? = nil) -> RefMenu.Entry {
-        .command(group == .untracked ? "Ignore…" : "Stop tracking and ignore…", shortcut: shortcut) {
-            selection.askToIgnore(path, isFolder: isFolder)
-        }
     }
 
     private func closeFilter() {
@@ -472,6 +439,36 @@ private struct GroupOfFiles: View {
         let matching = list.filter.isEmpty ? "" : "matching "
         let files = count == 1 ? "1 \(matching)file" : "\(count.formatted()) \(matching)files"
         return added + removed > 0 ? "\(files), \(added.formatted()) lines added and \(removed.formatted()) removed" : files
+    }
+}
+
+extension SelectedChanges {
+    /// What a file's menu adds to what it offers anywhere: squashing, splitting
+    /// and discarding in a jj workspace, and ignoring in git's (decisions 131
+    /// and 142).
+    func fileMenu(for file: DiffFile, in group: WorktreeChanges.Group) -> [RefMenu.Entry] {
+        if isJJWorkspace {
+            guard Self.jjCanEdit(file, in: group) else { return [] }
+            let canRun = canRunJJEdit
+            return [
+                .divider,
+                .command("Squash into parent", isEnabled: canRun) { [weak self] in self?.jjSquash(file, in: group) },
+                .command("Split into its own change", isEnabled: canRun) { [weak self] in self?.jjSplit(file, in: group) },
+                .divider,
+                .command("Discard changes", isDestructive: true, isEnabled: canRun) { [weak self] in self?.jjDiscard(file, in: group) },
+            ]
+        }
+        guard Self.canIgnore(file, in: group) else { return [] }
+        return [.divider, ignoreEntry(file.path, isFolder: file.path.hasSuffix("/"), in: group, shortcut: RefMenu.Shortcut("i", modifiers: [.option, .command]))]
+    }
+
+    /// What a row's menu offers for ignoring a file or a folder (decision 131).
+    /// What's under Staged or Unstaged is tracked. A folder under Untracked can
+    /// have tracked files in it too, which the dialog says.
+    func ignoreEntry(_ path: String, isFolder: Bool, in group: WorktreeChanges.Group, shortcut: RefMenu.Shortcut? = nil) -> RefMenu.Entry {
+        .command(group == .untracked ? "Ignore…" : "Stop tracking and ignore…", shortcut: shortcut) { [weak self] in
+            self?.askToIgnore(path, isFolder: isFolder)
+        }
     }
 }
 

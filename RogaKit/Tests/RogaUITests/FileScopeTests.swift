@@ -99,6 +99,16 @@ struct FileScopeTests {
         #expect(model.rowContent(3).lanes?.lines.count == 1)
     }
 
+    @Test func dashesTheLineDownFromVersionsThatArentPushed() async throws {
+        let (repository, commits) = try await makeRepository()
+        try await runGit("update-ref", "refs/remotes/origin/main", commits[2].hex, in: repository)
+        let model = try await loadedModel(repository)
+        _ = try await show("Auth/View.swift", .diff, in: model)
+        // The two newest aren't pushed, and the line from them ends at the third.
+        let dashed = (0..<4).map { row in (model.rowContent(row).lanes?.lines ?? []).map(\.isDashed) }
+        #expect(dashed == [[true], [true, true], [true, false], [false]])
+    }
+
     @Test func keepsTheSelectedCommitWhenItChangedTheFile() async throws {
         let (repository, commits) = try await makeRepository()
         let model = try await loadedModel(repository)
@@ -179,11 +189,6 @@ struct FileScopeTests {
         #expect(FileBlame.agent(in: "Fix it\n\nco-authored-by: Codex <codex@openai.com>") == .codex)
         #expect(FileBlame.agent(in: "Fix it\n\nCo-Authored-By: Priya <priya@example.com>") == nil)
         #expect(FileBlame.agent(in: "Claude fixed it") == nil)
-    }
-
-    @Test func joinsTheLinesOfAMessagesParagraphs() {
-        let body = "Settings' text fields had a line around them,\nand a popup was words.\n\n- One item\n- Another\n\nThe end."
-        #expect(BlamePopover.unwrapped(body) == "Settings' text fields had a line around them, and a popup was words.\n\n- One item\n- Another\n\nThe end.")
     }
 
     @Test func quotesAPathTheShellWouldSplit() {

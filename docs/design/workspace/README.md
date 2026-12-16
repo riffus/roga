@@ -24,6 +24,7 @@ After those come the composer in every state, in both appearances, three options
 ## Decided
 
 - **D, starting with C.** Decided on December 14, 2026. C is built as [decision 175](../../decisions/0175-float-the-commit-message-over-a-graph-beside-the-review.md) has it, and the rest of D as [decision 176](../../decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) does, with T3 for the title row and R1 for the refs.
+- **The composer is gone from the graph** since December 16, 2026. [Decision 189](../../decisions/0189-show-every-changed-file-in-one-scroll-under-the-message.md) put the message over the changed files, as the [Changes boards](../changes/README.md) draw it, and the branch in the title row. The worktrees' rows, the title row and the refs card are still these boards'.
 
 What's built differs from the boards in a few ways:
 

@@ -301,7 +301,7 @@ struct DiffPanel: View {
     /// What asking an agent does, and the exact command, as decision 29 asks.
     /// What comes after the agent has answered is a squash in a jj
     /// workspace's fix (decision 153).
-    private static func agentHelp(_ setup: GenerationSetup, worktree: String, left: Int, squashingInto change: String?) -> String {
+    static func agentHelp(_ setup: GenerationSetup, worktree: String, left: Int, squashingInto change: String?) -> String {
         let conflicts = left == 1 ? "the conflict" : "the \(left) conflicts"
         let command = CommandBlock.copied([.program(ConflictResolutionWriter.command(for: setup.agent, worktree: worktree), showsPath: setup.showsPath)])
         let review = change.map { "Review the result, then squash the fix into \($0)." } ?? "Review the result before marking the file resolved."
@@ -336,6 +336,8 @@ struct DiffPanel: View {
 /// The name of the setting that the diff panel and the menu bar share.
 enum DiffSettings {
     static let layout = "diffLayout"
+    /// Whether the two sides of a diff are beside each other (decision 189).
+    static let isSideBySide = "diffIsSideBySide"
 }
 
 extension DiffLayout {
@@ -438,7 +440,7 @@ struct SubmoduleCommands {
 ///   one that hasn't been read, or couldn't be.
 /// - One with only files of its own changed has nothing, because the parent
 ///   can't stage those.
-private struct SubmoduleButtons: View {
+struct SubmoduleButtons: View {
     let file: DiffFile
     let group: WorktreeChanges.Group
     /// Stages the row, or takes it back out if it's under Staged.
@@ -573,7 +575,7 @@ private struct DiffText: NSViewRepresentable {
 /// The menu for a conflicted file in the diff panel's header: one side's whole
 /// version, for a file such as a lockfile where one side is right, and opening the
 /// file in the app that opens it, for resolving it there (decision 60).
-private struct ConflictFileMenu: View {
+struct ConflictFileMenu: View {
     let file: DiffFile
     let sides: ConflictSides
     let worktree: String?
@@ -613,7 +615,7 @@ private struct ConflictFileMenu: View {
     }
 
     /// The name of the app that opening a file opens it in, such as Xcode.
-    private static func appName(opening url: URL) -> String? {
+    static func appName(opening url: URL) -> String? {
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return nil }
         return FileManager.default.displayName(atPath: app.path(percentEncoded: false)).replacing(/\.app$/, with: "")
     }
@@ -621,7 +623,7 @@ private struct ConflictFileMenu: View {
 
 /// What an agent asked to resolve a file's conflicts is doing, or what came of it,
 /// in a strip above the file (decision 60).
-private struct AgentNote: View {
+struct AgentNote: View {
     let work: SelectedChanges.AgentWork
     /// The change a jj fix goes into, which is where the agent's lines go
     /// next, in place of marking the file resolved (decision 153).

@@ -294,6 +294,52 @@ struct LaneCurveTests {
         #expect(!up.isDrawn(x: Self.x(2), y: Self.middle + 2))
     }
 
+    /// The heights down a column where something's drawn, every half a point.
+    func drawnHeights(_ lines: [Line], column: Int, isHollow: Bool = false) throws -> Set<CGFloat> {
+        let drawing = try Drawing(LaneLayout.Row(column: 0, lines: lines), isHollow: isHollow, isCurrent: false)
+        return Set(stride(from: 0.25, to: Self.height, by: 0.5).filter { drawing.isDrawn(x: Self.x(column), y: $0) })
+    }
+
+    @Test func aDashedLineHasADashAcrossEveryRowsEdge() throws {
+        let line = Line(top: .column(2), bottom: .column(2), isDashed: true)
+        let drawn = try drawnHeights([line], column: 2)
+        #expect(drawn.isSuperset(of: [0.25, Self.height - 0.25]))
+        #expect(drawn.contains(7.25))
+        #expect(drawn.isDisjoint(with: [3.25, 3.75, 10.25, 17.75, 24.25, 24.75]))
+        // As much of it below the edge as above, so the dash there is as long as
+        // the others and the rows come out alike.
+        #expect(Set(drawn.map { Self.height - $0 }) == drawn)
+        #expect(try drawnHeights([Line(top: .column(2), bottom: .column(2))], column: 2).count == Int(Self.height) * 2)
+    }
+
+    /// Whatever starts or ends at the dot or moves over, the dashes at the edges
+    /// are where the next row's are.
+    @Test func everyDashedLineMeetsTheNextRows() throws {
+        let straight = try drawnHeights([Line(top: .column(2), bottom: .column(2), isDashed: true)], column: 2)
+        func atTheBottom(_ heights: Set<CGFloat>) -> Set<CGFloat> { heights.filter { $0 > Self.height - 4 } }
+        func atTheTop(_ heights: Set<CGFloat>) -> Set<CGFloat> { heights.filter { $0 < 4 } }
+        let down = Line(top: .commit, bottom: .column(0), isDashed: true)
+        #expect(atTheBottom(try drawnHeights([down], column: 0)) == atTheBottom(straight))
+        #expect(atTheBottom(try drawnHeights([down], column: 0, isHollow: true)) == atTheBottom(straight))
+        #expect(atTheBottom(try drawnHeights([Line(top: .cut(2), bottom: .column(2), isDashed: true)], column: 2)) == atTheBottom(straight))
+        #expect(atTheTop(try drawnHeights([Line(top: .column(2), bottom: .cut(2), isDashed: true)], column: 2)) == atTheTop(straight))
+        // A curve leans a little by the edge, so only the edge itself is sure.
+        for column in 1...4 {
+            #expect(try drawnHeights([Line(top: .commit, bottom: .column(column), isDashed: true)], column: column).contains(Self.height - 0.25))
+            #expect(try drawnHeights([Line(top: .column(column), bottom: .commit, isDashed: true)], column: column).contains(0.25))
+            #expect(try drawnHeights([Line(top: .column(column + 1), bottom: .column(column), isDashed: true)], column: column).contains(Self.height - 0.25))
+        }
+    }
+
+    @Test func theArrowOfADashedLineIsWhole() throws {
+        let solid = LaneLayout.Row(column: 0, lines: [Line(top: .column(2), bottom: .cut(2))])
+        let dashed = LaneLayout.Row(column: 0, lines: [Line(top: .column(2), bottom: .cut(2), isDashed: true)])
+        for drawing in [try Drawing(solid, isCurrent: false), try Drawing(dashed, isCurrent: false)] {
+            #expect(drawing.isDrawn(x: Self.x(2), y: Self.middle - 3.5))
+            for side in [-2.0, 2.0] { #expect(drawing.isDrawn(x: Self.x(2) + side, y: Self.middle - 5)) }
+        }
+    }
+
     @Test func aLineLeavingACurrentDotStopsAtTheRing() throws {
         let row = LaneLayout.Row(column: 0, lines: [Line(top: .commit, bottom: .column(3))])
         let plain = try Drawing(row, isCurrent: false)

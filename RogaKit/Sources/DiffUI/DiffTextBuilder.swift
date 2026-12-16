@@ -48,6 +48,15 @@ nonisolated enum DiffStyle {
 
     static let changedWordCornerRadius: CGFloat = 3
 
+    /// Behind a row that says how many unmodified lines there are.
+    static let gapBackground = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.035) : NSColor(white: 0, alpha: 0.025)
+    }
+    /// Behind the empty rows of one side, where only the other has lines.
+    static let fillerBackground = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.05) : NSColor(white: 0, alpha: 0.035)
+    }
+
     /// The fill behind the text being searched for.
     static var matchBackground: NSColor { NSColor.systemYellow.withAlphaComponent(0.3) }
     /// The fill behind the match that the search is at.
@@ -87,6 +96,11 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
     let conflictBands: [ConflictBand]
     /// Which rows each unresolved conflict takes up, from its band to its last side.
     let unresolvedConflictRows: [Range<Int>]
+    /// Which side of the change this has when the two are side by side, or nil
+    /// for both in one text.
+    public let side: DiffSide?
+    /// The rows that are empty because only the other side has lines there.
+    let fillerRows: Set<Int>
     /// The measures of the font the text is in, which is how tall its rows are
     /// and how wide its columns.
     let metrics: DiffMetrics
@@ -104,10 +118,14 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         hunkBands: [HunkBand] = [],
         layout: DiffLayout = .hunks,
         conflicts: ConflictLayout? = nil,
+        side: DiffSide? = nil,
+        fillerRows: Set<Int> = [],
         metrics: DiffMetrics
     ) {
         self.metrics = metrics
         self.layout = layout
+        self.side = side
+        self.fillerRows = fillerRows
         firstChangedRow = lines.firstIndex { $0.kind == .added || $0.kind == .removed }
         storage = NSTextStorage(attributedString: text)
         layoutManager = DiffLayoutManager()
@@ -136,6 +154,7 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         if let conflicts {
             return conflicts.rows[row]?.background
         }
+        if fillerRows.contains(row) { return DiffStyle.fillerBackground }
         return DiffStyle.background(lines[row].kind)
     }
 
@@ -196,6 +215,9 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         return (hunkHeaders.last ?? max(lines.count - 1, 0), false)
     }
 
+    /// The row that a place in the text is on, such as a match's.
+    public func row(ofCharacter character: Int) -> Int { lineIndex(atCharacter: character) }
+
     /// The index of the line that a position in the text belongs to.
     func lineIndex(atCharacter character: Int) -> Int {
         var low = 0
@@ -217,6 +239,18 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
     /// very long patch takes a while.
     @concurrent public func matches(of query: String) async -> [NSRange] {
         ranges(of: query)
+    }
+
+    /// Which of some matches is at a place in the patch: the one that's `number`
+    /// along, from 0, in the line whose text starts at a byte of the patch.
+    public func index(ofMatch number: Int, inLineAt start: Int, among matches: [NSRange]) -> Int? {
+        guard let first = matches.firstIndex(where: { match in
+            let line = lines[lineIndex(atCharacter: match.location)]
+            return line.kind != .hunkHeader && line.text.lowerBound == start && !line.text.isEmpty
+        }) else { return nil }
+        let index = first + number
+        guard matches.indices.contains(index), lineIndex(atCharacter: matches[index].location) == lineIndex(atCharacter: matches[first].location) else { return nil }
+        return index
     }
 
     /// Where some text shows, in order and without overlapping, in UTF-16 code
@@ -274,33 +308,42 @@ nonisolated public enum DiffTextBuilder {
         build(patch, metrics: .of(font))
     }
 
-    /// Only hunk headers and git's remarks differ from the text's attributes,
-    /// and the layout manager draws the lines' backgrounds and the changed
-    /// words, so most of a long patch costs no attributes.
-    static func build(
-        _ patch: FilePatch,
-        layout: DiffLayout = .hunks,
-        conflicts: ConflictLayout? = nil,
-        metrics: DiffMetrics = .current
-    ) -> DiffDocument {
-        // A whole file comes as one hunk, whose header would only say that it
-        // starts at line 1 (decision 74). A file that became another kind of
-        // file comes as two, the old file and then the new one.
-        let lines: [FilePatch.Line]
-        var hunkBands: [HunkBand] = []
+    /// How many rows a patch takes, which says how tall it is before any of its
+    /// text is built.
+    static func rowCount(of opened: OpenedPatch, layout: DiffLayout, isSideBySide: Bool, keepsFirstGap: Bool) -> Int {
+        let dropped = layout == .hunks && !keepsFirstGap && opened.gaps.first?.count == 0 ? 1 : 0
+        let bands = layout == .inline ? 0 : (opened.gaps.count - dropped) * HunkBand.rowCount
+        guard isSideBySide else { return opened.patch.lines.count - opened.gaps.count + bands }
+        return SideRows(layout == .inline ? opened.patch.lines.filter { $0.kind != .hunkHeader } : opened.patch.lines).count + bands
+    }
+
+    /// The lines that go in the text, one for each of its rows, and the hunks'
+    /// bands among them.
+    struct Rows {
+        var lines: [FilePatch.Line] = []
+        var bands: [HunkBand] = []
+        /// How many columns the bands' words take.
         var columns = 0
-        if layout == .inline {
+
+        /// A whole file comes as one hunk, whose header would only say that it
+        /// starts at line 1 (decision 74). A file that became another kind of
+        /// file comes as two, the old file and then the new one.
+        init(wholeFile patch: FilePatch) {
             lines = patch.lines.filter { $0.kind != .hunkHeader }
-        } else if conflicts != nil {
+        }
+
+        /// Every line as it is, which a file's conflicts are.
+        init(asIs patch: FilePatch) {
             lines = patch.lines
-        } else {
-            // Each header becomes a band of empty rows, which still say they're
-            // the header's, so that nothing takes them for lines of the file.
-            var rows: [FilePatch.Line] = []
-            rows.reserveCapacity(patch.lines.count + patch.lines.count / 8)
+        }
+
+        /// Each header becomes a band of empty rows, which still say they're
+        /// the header's, so that nothing takes them for lines of the file.
+        init(_ patch: FilePatch) {
+            lines.reserveCapacity(patch.lines.count + patch.lines.count / 8)
             for (index, line) in patch.lines.enumerated() {
                 guard line.kind == .hunkHeader else {
-                    rows.append(line)
+                    lines.append(line)
                     continue
                 }
                 let header = shownBytes(of: patch.bytes[line.text]).bytes
@@ -312,73 +355,246 @@ nonisolated public enum DiffTextBuilder {
                     label = shownText(of: header)
                     columns = max(columns, estimatedColumns(of: label))
                 }
-                hunkBands.append(HunkBand(row: rows.count, line: index, label: label))
-                let empty = FilePatch.Line(kind: .hunkHeader, text: line.text.lowerBound..<line.text.lowerBound)
-                rows.append(contentsOf: repeatElement(empty, count: HunkBand.rowCount))
+                add(HunkBand(row: lines.count, line: index, label: label), for: line)
             }
-            lines = rows
         }
-        var utf8: [UInt8] = []
-        utf8.reserveCapacity(patch.bytes.count)
+
+        /// The same with bands that say what's left out before each hunk.
+        init(_ opened: OpenedPatch, keepsFirstGap: Bool) {
+            let patch = opened.patch
+            lines.reserveCapacity(patch.lines.count + opened.gaps.count)
+            var hunk = 0
+            for line in patch.lines {
+                guard line.kind == .hunkHeader else {
+                    lines.append(line)
+                    continue
+                }
+                defer { hunk += 1 }
+                guard opened.gaps.indices.contains(hunk) else { continue }
+                let gap = opened.gaps[hunk]
+                if gap.count == 0, hunk == 0, !keepsFirstGap { continue }
+                add(HunkBand(row: lines.count, line: gap.header, gap: .init(hunk: hunk, count: gap.count, isOpen: gap.isOpen)), for: line)
+            }
+        }
+
+        private mutating func add(_ band: HunkBand, for line: FilePatch.Line) {
+            bands.append(band)
+            let empty = FilePatch.Line(kind: .hunkHeader, text: line.text.lowerBound..<line.text.lowerBound)
+            lines.append(contentsOf: repeatElement(empty, count: HunkBand.rowCount))
+        }
+    }
+
+    /// Which row each line of a change goes on when its two sides are beside
+    /// each other.
+    struct SideRows {
+        private let lines: [FilePatch.Line]
+
+        init(_ lines: [FilePatch.Line]) {
+            self.lines = lines
+        }
+
+        /// Goes through the rows, with the index of the line on each side, or nil
+        /// where a side has none. A run of removed and added lines starts with
+        /// the first of each beside each other.
+        func forEach(_ body: (_ old: Int?, _ new: Int?) -> Void) {
+            var removed: [Int] = []
+            var added: [Int] = []
+            func endRun() {
+                for index in 0..<max(removed.count, added.count) {
+                    body(index < removed.count ? removed[index] : nil, index < added.count ? added[index] : nil)
+                }
+                removed.removeAll(keepingCapacity: true)
+                added.removeAll(keepingCapacity: true)
+            }
+            var last = FilePatch.Line.Kind.context
+            for (index, line) in lines.enumerated() {
+                switch line.kind {
+                case .removed:
+                    // git prints a run's removed lines before its added ones, so
+                    // one after those starts another run.
+                    if !added.isEmpty { endRun() }
+                    removed.append(index)
+                case .added: added.append(index)
+                // The remark is about the line before it, on its side.
+                case .noNewline where last == .removed: removed.append(index)
+                case .noNewline where last == .added: added.append(index)
+                case .context, .noNewline, .hunkHeader:
+                    endRun()
+                    body(index, index)
+                }
+                if line.kind != .noNewline { last = line.kind }
+            }
+            endRun()
+        }
+
+        /// How many rows there are without the hunks' headers.
+        var count: Int {
+            var count = 0
+            forEach { old, _ in
+                if let old, lines[old].kind == .hunkHeader { return }
+                count += 1
+            }
+            return count
+        }
+    }
+
+    /// Only hunk headers and git's remarks differ from the text's attributes,
+    /// and the layout manager draws the lines' backgrounds and the changed
+    /// words, so most of a long patch costs no attributes.
+    static func build(
+        _ patch: FilePatch,
+        layout: DiffLayout = .hunks,
+        conflicts: ConflictLayout? = nil,
+        metrics: DiffMetrics = .current
+    ) -> DiffDocument {
+        let rows = layout == .inline ? Rows(wholeFile: patch) : conflicts != nil ? Rows(asIs: patch) : Rows(patch)
+        return build(rows, of: patch, layout: layout, conflicts: conflicts, metrics: metrics)
+    }
+
+    static func build(_ opened: OpenedPatch, keepsFirstGap: Bool = true, metrics: DiffMetrics = .current) -> DiffDocument {
+        build(Rows(opened, keepsFirstGap: keepsFirstGap), of: opened.patch, layout: .hunks, metrics: metrics)
+    }
+
+    static func build(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, conflicts: ConflictLayout? = nil, metrics: DiffMetrics) -> DiffDocument {
+        let text = RowText(rows.lines, of: patch)
+        // A conflicted file's sides aren't a change from one to the other.
+        let changedWords = conflicts == nil && rows.lines.count <= wholeLayoutLimit
+            ? ChangedWords.ranges(in: Array(text.string.utf16), lines: rows.lines, lineStarts: text.lineStarts)
+            : []
+        return document(rows, text: text, changedWords: changedWords, layout: layout, conflicts: conflicts, metrics: metrics)
+    }
+
+    static func buildSides(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, metrics: DiffMetrics = .current) -> (old: DiffDocument, new: DiffDocument) {
+        // What differs is found with both sides together, and then each side
+        // gets its own.
+        let together = RowText(rows.lines, of: patch)
+        let changedWords = rows.lines.count <= wholeLayoutLimit
+            ? ChangedWords.ranges(in: Array(together.string.utf16), lines: rows.lines, lineStarts: together.lineStarts)
+            : []
+        var changedWordsByLine: [Int: [NSRange]] = [:]
+        var line = 0
+        for range in changedWords {
+            while line + 1 < together.lineStarts.count, together.lineStarts[line + 1] <= range.location { line += 1 }
+            changedWordsByLine[line, default: []].append(NSRange(location: range.location - together.lineStarts[line], length: range.length))
+        }
+
+        var old = (lines: [FilePatch.Line](), from: [Int?](), fillers: Set<Int>())
+        var new = old
+        SideRows(rows.lines).forEach { oldLine, newLine in
+            func add(_ index: Int?, to side: inout (lines: [FilePatch.Line], from: [Int?], fillers: Set<Int>)) {
+                side.from.append(index)
+                if let index {
+                    side.lines.append(rows.lines[index])
+                } else {
+                    side.fillers.insert(side.lines.count)
+                    side.lines.append(FilePatch.Line(kind: .context, text: 0..<0))
+                }
+            }
+            add(oldLine, to: &old)
+            add(newLine, to: &new)
+        }
+        func document(_ built: (lines: [FilePatch.Line], from: [Int?], fillers: Set<Int>), _ side: DiffSide) -> DiffDocument {
+            var sideRows = rows
+            sideRows.lines = built.lines
+            // Where each line went says where each band did.
+            var rowOfLine: [Int: Int] = [:]
+            for (row, line) in built.from.enumerated() {
+                if let line, rows.lines[line].kind == .hunkHeader { rowOfLine[line] = row }
+            }
+            sideRows.bands = rows.bands.map { band in
+                var band = band
+                band.row = rowOfLine[band.row] ?? band.row
+                return band
+            }
+            let text = RowText(built.lines, of: patch)
+            var words: [NSRange] = []
+            for (row, line) in built.from.enumerated() {
+                guard let line, let ranges = changedWordsByLine[line] else { continue }
+                words += ranges.map { NSRange(location: text.lineStarts[row] + $0.location, length: $0.length) }
+            }
+            return Self.document(sideRows, text: text, changedWords: words, layout: layout, side: side, fillerRows: built.fillers, metrics: metrics)
+        }
+        return (document(old, .old), document(new, .new))
+    }
+
+    /// The text of some rows, one line for each.
+    private struct RowText {
+        var string: String
         var lineStarts: [Int] = []
-        lineStarts.reserveCapacity(lines.count)
         var length = 0
+        var columns = 0
+        /// What's in gray: the headers and what Roga or git says about a line.
         var secondary: [NSRange] = []
 
-        for line in lines {
-            lineStarts.append(length)
-            let start = length
-            let (bytes, isCut) = shownBytes(of: patch.bytes[line.text])
-            if let plainColumns = plainColumns(of: bytes) {
-                utf8.append(contentsOf: bytes)
-                length += bytes.count
-                columns = max(columns, plainColumns)
-            } else {
-                let shown = shownText(of: bytes)
-                utf8.append(contentsOf: shown.utf8)
-                length += shown.utf16.count
-                columns = max(columns, estimatedColumns(of: shown))
+        init(_ lines: [FilePatch.Line], of patch: FilePatch) {
+            var utf8: [UInt8] = []
+            utf8.reserveCapacity(patch.bytes.count)
+            lineStarts.reserveCapacity(lines.count)
+            for line in lines {
+                lineStarts.append(length)
+                let start = length
+                let (bytes, isCut) = shownBytes(of: patch.bytes[line.text])
+                if let plainColumns = plainColumns(of: bytes) {
+                    utf8.append(contentsOf: bytes)
+                    length += bytes.count
+                    columns = max(columns, plainColumns)
+                } else {
+                    let shown = shownText(of: bytes)
+                    utf8.append(contentsOf: shown.utf8)
+                    length += shown.utf16.count
+                    columns = max(columns, estimatedColumns(of: shown))
+                }
+                if line.kind == .hunkHeader || line.kind == .noNewline {
+                    secondary.append(NSRange(location: start, length: length - start))
+                }
+                if isCut {
+                    let shownLength = length
+                    utf8.append(contentsOf: cutLineNote.utf8)
+                    length += cutLineNote.utf16.count
+                    columns = max(columns, length - start)
+                    secondary.append(NSRange(location: shownLength, length: length - shownLength))
+                }
+                utf8.append(0x0A)
+                length += 1
             }
-            if line.kind == .hunkHeader || line.kind == .noNewline {
-                secondary.append(NSRange(location: start, length: length - start))
-            }
-            if isCut {
-                let shownLength = length
-                utf8.append(contentsOf: cutLineNote.utf8)
-                length += cutLineNote.utf16.count
-                columns = max(columns, length - start)
-                secondary.append(NSRange(location: shownLength, length: length - shownLength))
-            }
-            utf8.append(0x0A)
-            length += 1
+            string = String(decoding: utf8, as: UTF8.self)
         }
+    }
 
-        let string = String(decoding: utf8, as: UTF8.self)
-        let text = NSMutableAttributedString(string: string, attributes: [
+    private static func document(
+        _ rows: Rows,
+        text: RowText,
+        changedWords: [NSRange],
+        layout: DiffLayout,
+        conflicts: ConflictLayout? = nil,
+        side: DiffSide? = nil,
+        fillerRows: Set<Int> = [],
+        metrics: DiffMetrics
+    ) -> DiffDocument {
+        let attributed = NSMutableAttributedString(string: text.string, attributes: [
             .font: metrics.font,
             .foregroundColor: NSColor.labelColor,
             .paragraphStyle: metrics.paragraph,
         ])
-        for range in secondary {
-            text.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
+        for range in text.secondary {
+            attributed.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
         }
+        let length = text.length
         if let conflicts {
+            let lineStarts = text.lineStarts
             for (index, row) in conflicts.rows.enumerated() {
                 guard let row, let color = ConflictLayout.textColor(row) else { continue }
                 let end = index + 1 < lineStarts.count ? lineStarts[index + 1] - 1 : length - 1
                 let range = NSRange(location: lineStarts[index], length: end - lineStarts[index])
-                text.addAttribute(.foregroundColor, value: color, range: range)
+                attributed.addAttribute(.foregroundColor, value: color, range: range)
             }
         }
-        // A conflicted file's sides aren't a change from one to the other.
-        let changedWords = conflicts == nil && lines.count <= wholeLayoutLimit
-            ? ChangedWords.ranges(in: Array(string.utf16), lines: lines, lineStarts: lineStarts)
-            : []
         let document = DiffDocument(
-            text: text, lines: lines, lineStarts: lineStarts, columns: columns, changedWords: changedWords,
-            hunkBands: hunkBands, layout: layout, conflicts: conflicts, metrics: metrics
+            // What a gap's row says doesn't scroll, so it doesn't make the text wider.
+            text: attributed, lines: rows.lines, lineStarts: text.lineStarts, columns: max(text.columns, rows.columns), changedWords: changedWords,
+            hunkBands: rows.bands, layout: layout, conflicts: conflicts, side: side, fillerRows: fillerRows, metrics: metrics
         )
-        if lines.count <= wholeLayoutLimit {
+        if rows.lines.count <= wholeLayoutLimit {
             var laidOut = 0
             while laidOut < length, !Task.isCancelled {
                 laidOut = min(laidOut + layoutStep, length)

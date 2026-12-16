@@ -3,7 +3,7 @@ import GitCore
 import Testing
 @testable import CommitGraph
 
-struct FadedLinesTests {
+struct CommitLinesTests {
     typealias Line = LaneLayout.Line
 
     /// A commit's ID from a number.
@@ -24,8 +24,8 @@ struct FadedLinesTests {
         return (layout, graph)
     }
 
-    func faded(_ numbers: [Int], in layout: LaneLayout, _ graph: CommitGraph) -> FadedLines {
-        FadedLines(layout: layout, commits: Set(numbers.map { graph.position(of: id($0))! }))
+    func faded(_ numbers: [Int], in layout: LaneLayout, _ graph: CommitGraph) -> CommitLines {
+        CommitLines(layout: layout, commits: Set(numbers.map { graph.position(of: id($0))! }))
     }
 
     /// The row of a commit.
@@ -34,13 +34,13 @@ struct FadedLinesTests {
     }
 
     /// Each row's lines, marked, as which of them are faded.
-    func fadedLines(_ lines: FadedLines, in layout: LaneLayout) -> [[Line]] {
-        (0..<layout.count).map { index in lines.marking(layout.row(index), at: index).lines.filter(\.isFaded) }
+    func fadedLines(_ lines: CommitLines, in layout: LaneLayout) -> [[Line]] {
+        (0..<layout.count).map { index in lines.marking(layout.row(index), at: index, \.isFaded).lines.filter(\.isFaded) }
     }
 
     @Test func fadesNothingWithoutCommits() throws {
         let (layout, _) = try layout([0: [], 1: [0], 2: [1]], tips: [2])
-        let lines = FadedLines(layout: layout, commits: [])
+        let lines = CommitLines(layout: layout, commits: [])
         #expect(lines.isEmpty)
         #expect(fadedLines(lines, in: layout).allSatisfy { $0.isEmpty })
     }
@@ -67,11 +67,11 @@ struct FadedLinesTests {
         let zero = row(of: 0, in: layout, graph)
         let marked = fadedLines(lines, in: layout)
         // The upstream's line runs past 1 to 0, faded, and 1's own line doesn't.
-        let oneRow = lines.marking(layout.row(one), at: one)
+        let oneRow = lines.marking(layout.row(one), at: one, \.isFaded)
         #expect(oneRow.lines.contains { $0.isFaded && $0.top == .column(layout.row(row(of: 2, in: layout, graph)).column) })
         #expect(oneRow.lines.contains { !$0.isFaded && $0.top == .commit })
         // In 0's row, one line comes in from each, and only the upstream's is faded.
-        let zeroRow = lines.marking(layout.row(zero), at: zero)
+        let zeroRow = lines.marking(layout.row(zero), at: zero, \.isFaded)
         #expect(zeroRow.lines.filter { $0.bottom == .commit }.count == 2)
         #expect(marked[zero].count == 1)
         #expect(zeroRow.lines.filter { $0.bottom == .commit && !$0.isFaded }.count == 1)
@@ -83,13 +83,13 @@ struct FadedLinesTests {
         let (layout, graph) = try layout([0: [], 1: [0], 2: [0], 3: [2], 4: [2]], tips: [4, 3, 1])
         let lines = faded([3, 2], in: layout, graph)
         let two = row(of: 2, in: layout, graph)
-        let twoRow = lines.marking(layout.row(two), at: two)
+        let twoRow = lines.marking(layout.row(two), at: two, \.isFaded)
         // 3's line and 4's line both end at 2's dot.
         let intoTwo = twoRow.lines.filter { $0.bottom == .commit }
         #expect(intoTwo.count == 2)
         #expect(intoTwo.filter(\.isFaded).count == 1)
         let four = row(of: 4, in: layout, graph)
-        #expect(lines.marking(layout.row(four), at: four).lines.allSatisfy { !$0.isFaded })
+        #expect(lines.marking(layout.row(four), at: four, \.isFaded).lines.allSatisfy { !$0.isFaded })
     }
 
     /// A missing commit far above its parent has its line cut. The arrow below
@@ -119,11 +119,32 @@ struct FadedLinesTests {
         let (layout, graph) = try layout([0: [], 1: [0], 3: [0], 4: [1, 3]], tips: [4, 1])
         let lines = faded([4, 3], in: layout, graph)
         let four = row(of: 4, in: layout, graph)
-        let fourRow = lines.marking(layout.row(four), at: four)
+        let fourRow = lines.marking(layout.row(four), at: four, \.isFaded)
         #expect(fourRow.lines.filter { $0.top == .commit }.count == 2)
         #expect(fourRow.lines.allSatisfy { $0.isFaded })
         // 1's own line into 0 stays as it is.
         let one = row(of: 1, in: layout, graph)
-        #expect(lines.marking(layout.row(one), at: one).lines.contains { $0.top == .commit && !$0.isFaded })
+        #expect(lines.marking(layout.row(one), at: one, \.isFaded).lines.contains { $0.top == .commit && !$0.isFaded })
+    }
+
+    /// Two commits far apart, with nothing to mark in the rows between them.
+    @Test func marksCommitsFarApart() throws {
+        let count = LaneLayout.longestLine * 3
+        var parents: [Int: [Int]] = [0: []]
+        for number in 1...count { parents[number] = [number - 1] }
+        let (layout, graph) = try layout(parents, tips: [count])
+        let lines = faded([count, 1], in: layout, graph)
+        let marked = fadedLines(lines, in: layout)
+        let first = row(of: count, in: layout, graph)
+        let second = row(of: 1, in: layout, graph)
+        #expect(marked.indices.filter { !marked[$0].isEmpty } == [first, first + 1, second, second + 1])
+    }
+
+    @Test func marksTheLinesAsDashed() throws {
+        let (layout, graph) = try layout([0: [], 1: [0], 2: [1]], tips: [2])
+        let lines = faded([2], in: layout, graph)
+        let rows = (0..<layout.count).map { lines.marking(layout.row($0), at: $0, \.isDashed) }
+        #expect(rows.map { $0.lines.filter(\.isDashed).count } == [1, 1, 0])
+        #expect(rows.allSatisfy { $0.lines.allSatisfy { !$0.isFaded } })
     }
 }

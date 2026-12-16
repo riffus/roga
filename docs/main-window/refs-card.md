@@ -2,7 +2,7 @@
 
 This page is part of the [main window](../main-window.md), which shows the whole layout and holds the rules that every panel follows.
 
-The refs card lists the repository's worktrees, branches, stashes and tags, and the worktree's submodules. It opens from the branch's name: over it at the foot of the graph, or under it in the branch's row of a narrow window. The button with a magnifying glass at the end of the title row opens it under itself, and so do View > Go to Branch, Tag or Stash…, Option-Command-F and the Branch menu's Switch Branch…, from the branch's name. It took the place of a panel at the right of the window ([decision 176](../decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)).
+The refs card lists the repository's worktrees, branches, stashes and tags, and the worktree's submodules. It opens under the branch's name, which is in the title row, or in the branch's row of a narrow window. The button with a magnifying glass at the end of the title row opens it under itself, and so do View > Go to Branch, Tag or Stash…, Option-Command-F and the Branch menu's Switch Branch…, from the branch's name. It took the place of a panel at the right of the window ([decision 176](../decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md)).
 
 It's one of the cards Roga draws itself, 476 points wide. It slides out of what opened it as a drawer does, in 0.2 seconds, or only fades in under Reduce Motion. It's as tall as its lists need, up to 660 points or the room there is in the window, and then the lists scroll. Escape or a press outside it closes it, and the next time it opens, it lists everything again.
 

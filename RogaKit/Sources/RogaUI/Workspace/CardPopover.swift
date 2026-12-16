@@ -69,16 +69,6 @@ extension CardPlacement {
         case .leading: [.leading, .trailing, .below, .above]
         }
     }
-
-    /// The edge a system popover hangs from where a card would go here.
-    var arrowEdge: Edge {
-        switch self {
-        case .below: .bottom
-        case .above: .top
-        case .trailing: .trailing
-        case .leading: .leading
-        }
-    }
 }
 
 /// Where a card goes on the screen: inside Roga's window while it fits there,
@@ -185,13 +175,6 @@ enum CardMotion {
     /// It slides out from the view's side at its full height, as a drawer
     /// does, for a tall card, which a few points hardly move.
     case drawer
-}
-
-extension EnvironmentValues {
-    /// Where the cards of the branch and what's beside it hang: under them in
-    /// the branch's row, at the top of the window, and over them in the
-    /// composer, at its foot (decision 175).
-    @Entry var branchCardPlacement = CardPlacement.below
 }
 
 /// Closes the card a view is on, as `dismiss` closes a popover, which it can't

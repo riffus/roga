@@ -124,12 +124,12 @@ public struct CommitInfo: Sendable, Hashable {
     /// Whether a paragraph is only trailers, as `git interpret-trailers` would
     /// read it: each line is `Token: value`, or carries on the one before it
     /// with an indent.
-    private static func areTrailers(_ paragraph: ArraySlice<Substring>) -> Bool {
+    static func areTrailers(_ paragraph: ArraySlice<Substring>) -> Bool {
         guard let first = paragraph.first, isTrailer(first) else { return false }
         return paragraph.allSatisfy { $0.first?.isWhitespace == true || isTrailer($0) }
     }
 
-    private static func isTrailer(_ line: Substring) -> Bool {
+    static func isTrailer(_ line: Substring) -> Bool {
         guard let colon = line.firstIndex(of: ":"), colon > line.startIndex else { return false }
         return line[..<colon].allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
             && line[line.index(after: colon)...].first == " "

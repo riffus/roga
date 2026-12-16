@@ -10,6 +10,15 @@ final class DiffTextView: NSTextView {
     /// button on a band.
     var isCovered: ((NSPoint) -> Bool)?
 
+    /// Says that the text has been given the keyboard.
+    var focused: (() -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        focused?()
+        return true
+    }
+
     override func menu(for event: NSEvent) -> NSMenu? {
         // A copy, because a text view's menu can be shared by all of them.
         let menu = (super.menu(for: event)?.copy() as? NSMenu) ?? NSMenu()
@@ -46,11 +55,46 @@ final class DiffTextView: NSTextView {
         }
     }
 
+    /// What the keys that scroll act on, when this is one of many files in one
+    /// scroll, which goes on past this file's end.
+    weak var stack: NSScrollView?
+
+    /// Dragging a selection past the top or bottom of the stack scrolls the stack,
+    /// and past the sides, only this file.
+    override func autoscroll(with event: NSEvent) -> Bool {
+        guard let stack, let clip = enclosingScrollView?.contentView else { return super.autoscroll(with: event) }
+        let scrolled = stack.contentView.autoscroll(with: event)
+        let pointer = clip.convert(event.locationInWindow, from: nil)
+        let past = pointer.x < clip.bounds.minX ? pointer.x - clip.bounds.minX : max(0, pointer.x - clip.bounds.maxX)
+        guard past != 0 else { return scrolled }
+        let x = min(max(0, clip.bounds.minX + past), max(0, frame.width - clip.bounds.width))
+        guard x != clip.bounds.minX else { return scrolled }
+        clip.scroll(to: NSPoint(x: x, y: clip.bounds.minY))
+        enclosingScrollView?.reflectScrolledClipView(clip)
+        return true
+    }
+
     override func moveUp(_ sender: Any?) {
-        scrollLineUp(sender)
+        (stack ?? self).scrollLineUp(sender)
     }
 
     override func moveDown(_ sender: Any?) {
-        scrollLineDown(sender)
+        (stack ?? self).scrollLineDown(sender)
+    }
+
+    override func scrollPageUp(_ sender: Any?) {
+        if let stack { stack.scrollPageUp(sender) } else { super.scrollPageUp(sender) }
+    }
+
+    override func scrollPageDown(_ sender: Any?) {
+        if let stack { stack.scrollPageDown(sender) } else { super.scrollPageDown(sender) }
+    }
+
+    override func scrollToBeginningOfDocument(_ sender: Any?) {
+        if let stack { stack.scrollToBeginningOfDocument(sender) } else { super.scrollToBeginningOfDocument(sender) }
+    }
+
+    override func scrollToEndOfDocument(_ sender: Any?) {
+        if let stack { stack.scrollToEndOfDocument(sender) } else { super.scrollToEndOfDocument(sender) }
     }
 }
