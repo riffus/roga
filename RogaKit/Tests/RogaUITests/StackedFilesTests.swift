@@ -296,7 +296,7 @@ extension DiscardTests {
         #expect(work.selectedFile.shownPatch != nil)
     }
 
-    @Test func foldingEveryFileLastsForWhatsSelectedNext() async throws {
+    @Test func filesStartFoldedUntilEveryFileIsOpened() async throws {
         let name = "StackedFilesTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -317,27 +317,33 @@ extension DiscardTests {
         }
         let (changes, second, first) = (0, 1, 2)
 
-        // Folding one file is only for what's selected.
+        // For someone who hasn't pressed either button, every file starts folded,
+        // and opening one is only for what's selected.
+        #expect(files.rows.map(\.file.path) == ["a.txt", "src/c.txt"])
+        #expect(files.rows.map(files.isOpen) == [false, false])
         files.toggleOpen(StackedFiles.Key(path: "a.txt"))
+        #expect(files.rows.map(files.isOpen) == [true, false])
+        await select(first)
+        #expect(files.rows.map(files.isOpen) == [false, false, false, false])
+
+        // Opening them all lasts, other than the ones that always start folded.
+        files.setAllOpen(true)
+        #expect(files.rows.map(files.isOpen) == [true, true, true, true])
+        await select(second)
+        #expect(files.rows.map(\.file.path) == ["b.txt", "src/d.txt"])
+        #expect(files.rows.map(files.isOpen) == [true, false])
+        // Folding one file is only for what's selected.
+        files.toggleOpen(StackedFiles.Key(path: "b.txt"))
         await select(first)
         #expect(files.rows.map(files.isOpen) == [true, true, true, true])
 
+        // So does folding them all.
         files.setAllOpen(false)
         #expect(files.rows.map(files.isOpen) == [false, false, false, false])
         await select(second)
-        #expect(files.rows.map(\.file.path) == ["b.txt", "src/d.txt"])
         #expect(files.rows.map(files.isOpen) == [false, false])
         await select(changes)
         #expect(files.rows.map(files.isOpen) == [false, false])
-
-        // So does opening them, other than the ones that always start folded.
-        await select(second)
-        files.setAllOpen(true)
-        #expect(files.rows.map(files.isOpen) == [true, true])
-        await select(first)
-        #expect(files.rows.map(files.isOpen) == [true, true, true, true])
-        await select(second)
-        #expect(files.rows.map(files.isOpen) == [true, false])
     }
 
     @Test func aFileWhoseHistoryShowsOpensWhileTheOthersStartFolded() async throws {
