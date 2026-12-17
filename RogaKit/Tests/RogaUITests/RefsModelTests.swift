@@ -91,22 +91,38 @@ struct RefsModelTests {
     }
 
     @Test func theRemotesMenuHasEachRemoteWithItsAddress() {
+        var edited: [String] = []
         var removed: [String] = []
         let remotes = [
-            RemoteDetails(name: "origin", address: "git@example.com:tide/line.git", branches: []),
+            RemoteDetails(name: "origin", address: "example.com/tide/line.git", place: "example.com", branches: []),
             RemoteDetails(name: "old", address: nil, branches: []),
         ]
-        let entries = RefsCard.remoteEntries(remotes, isBusy: false, add: {}, remove: { removed.append($0.name) })
-        guard case let .submenu(title, _, isEnabled, commands) = entries[0], case let .header(address) = commands[0], case let .command(remove, _, _, _, action) = commands[1] else {
+        let entries = RefsCard.remoteEntries(remotes, isBusy: false, add: {}, edit: { edited.append($0.name) }, remove: { removed.append($0.name) })
+        guard case let .submenu(title, place, isEnabled, commands) = entries[0],
+              case let .header(address) = commands[0],
+              case let .command(edit, _, editIsEnabled, _, editAction) = commands[1],
+              case let .command(remove, isDestructive, _, _, action) = commands[2]
+        else {
             Issue.record("A remote opens its own menu.")
             return
         }
         #expect(title.plain == "origin")
+        #expect(place == "example.com")
         #expect(isEnabled)
-        #expect(address.plain == "git@example.com:tide/line.git")
+        #expect(address.plain == "example.com/tide/line.git")
+        #expect(edit.plain == "Edit…")
+        #expect(editIsEnabled)
+        editAction()
+        #expect(edited == ["origin"])
         #expect(remove.plain == "Remove…")
+        #expect(isDestructive)
         action()
         #expect(removed == ["origin"])
+        // Neither works while git is busy.
+        let busy = RefsCard.remoteEntries(remotes, isBusy: true, add: {}, edit: { _ in }, remove: { _ in })
+        if case let .submenu(_, _, _, commands) = busy[0] {
+            #expect(commands.dropFirst().allSatisfy { if case let .command(_, _, isEnabled, _, _) = $0 { !isEnabled } else { false } })
+        }
         // git can't remove one that only has branches left.
         guard case let .submenu(_, value, isEnabled, _) = entries[1] else {
             Issue.record("A remote that isn't configured has a row too.")
@@ -119,7 +135,7 @@ struct RefsModelTests {
             return
         }
         #expect(add.plain == "Add remote…")
-        #expect(RefsCard.remoteEntries([], isBusy: false, add: {}, remove: { _ in }).count == 1)
+        #expect(RefsCard.remoteEntries([], isBusy: false, add: {}, edit: { _ in }, remove: { _ in }).count == 1)
     }
 
     @Test(arguments: [

@@ -357,6 +357,89 @@ public struct NewRemote: Sendable, Hashable {
     }
 }
 
+/// One of the repository's remotes, as git has it set up.
+public struct RemoteSetup: Sendable, Hashable {
+    public var name: String
+    /// Where it fetches from, which is its first URL.
+    public var url: String
+    /// Its first push URL, or nil when it pushes to `url`.
+    public var pushURL: String?
+
+    public init(name: String, url: String, pushURL: String? = nil) {
+        self.name = name
+        self.url = url
+        self.pushURL = pushURL
+    }
+}
+
+/// A remote's name and URLs as they're being changed. The URLs start out as
+/// `RemoteAddress.editable(_:)` shows them, and only one that's changed is set
+/// again, so a user name and password left out of it stay.
+public struct RemoteEdit: Sendable, Hashable {
+    /// The remote as it is now.
+    public var remote: RemoteSetup
+    public var name: String
+    public var url: String
+    /// Empty when it pushes to `url`.
+    public var pushURL: String
+
+    /// The remote's own name and URLs, as they start out.
+    public init(_ remote: RemoteSetup) {
+        self.init(remote, name: remote.name, url: RemoteAddress.editable(remote.url), pushURL: remote.pushURL.map(RemoteAddress.editable) ?? "")
+    }
+
+    public init(_ remote: RemoteSetup, name: String, url: String, pushURL: String) {
+        self.remote = remote
+        self.name = name
+        self.url = url
+        self.pushURL = pushURL
+    }
+
+    public var renames: Bool { name != remote.name }
+    public var changesURL: Bool { url != RemoteAddress.editable(remote.url) }
+    public var changesPushURL: Bool { pushURL != (remote.pushURL.map(RemoteAddress.editable) ?? "") }
+
+    /// What's wrong with what's been typed, beside anything still being empty.
+    ///
+    /// - Parameter remotes: The names of the remotes there are, this one's too.
+    public func problem(among remotes: [String]) -> NewRemote.Problem? {
+        NewRemote(name: name, url: url, pushURL: pushURL).problem(among: remotes.filter { $0 != remote.name })
+    }
+
+    /// Whether something's changed and it's ready to save. git has the last
+    /// word on the name.
+    public func canBeSaved(among remotes: [String]) -> Bool {
+        !commands.isEmpty && !name.isEmpty && !url.isEmpty && problem(among: remotes) == nil
+    }
+
+    /// What renames it, by its arguments after `git`, or nil when it keeps its
+    /// name. In a repository jj shares, jj renames it instead.
+    public var renameArguments: [String]? {
+        renames ? ["remote", "rename", remote.name, name] : nil
+    }
+
+    /// What sets the URLs that changed, after any rename, by their arguments
+    /// after `git`. A push URL that's emptied, or made the same as the pull
+    /// URL, goes, so that pushes go to the pull URL.
+    public var urlCommands: [[String]] {
+        var commands: [[String]] = []
+        if changesURL { commands.append(["remote", "set-url", name, url]) }
+        if changesPushURL {
+            if !pushURL.isEmpty, pushURL != url {
+                commands.append(["remote", "set-url", "--push", name, pushURL])
+            } else if remote.pushURL != nil {
+                commands.append(["config", "--unset-all", "remote.\(name).pushurl"])
+            }
+        }
+        return commands
+    }
+
+    /// Everything it runs, in order, by the arguments after `git`.
+    public var commands: [[String]] {
+        (renameArguments.map { [$0] } ?? []) + urlCommands
+    }
+}
+
 /// Making a branch push to and pull from one of the repository's remotes.
 public struct UpstreamChoice: Sendable, Hashable {
     /// The branch's short name.

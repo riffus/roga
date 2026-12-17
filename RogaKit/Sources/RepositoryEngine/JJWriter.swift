@@ -316,6 +316,19 @@ struct JJWriter: Sendable {
         try await run(.push(bookmark: bookmark, remote: remote))
     }
 
+    /// Renames a remote, and its remote bookmarks with it, so that the
+    /// bookmarks that track them still do. jj also renames git's
+    /// remote-tracking branches and the settings of the branches that use the
+    /// remote, as `git remote rename` does.
+    func renameRemote(_ name: String, to newName: String) async throws {
+        try await run(Self.renameRemoteArguments(name, to: newName))
+    }
+
+    /// What renames a remote, by the arguments after `jj`.
+    static func renameRemoteArguments(_ name: String, to newName: String) -> [String] {
+        ["git", "remote", "rename", name, newName]
+    }
+
     /// What tells jj to run a particular git.
     static func gitArguments(_ git: String) -> [String] {
         ["--config", "git.executable-path=" + JJDiffEditor.quoted(git)]

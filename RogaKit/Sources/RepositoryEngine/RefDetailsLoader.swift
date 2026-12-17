@@ -23,7 +23,7 @@ enum RefDetailsLoader {
         async let branches = branches(comparingWithMainOf: refs, git: git, in: directory, commonDirectory: commonDirectory)
         async let remoteBranches = remoteBranches(comparingWithMainOf: refs, git: git, in: directory)
         async let tags = tags(git: git, in: directory)
-        async let addresses = remoteAddresses(git: git, in: directory)
+        async let urls = remoteURLs(git: git, in: directory)
         async let stashes = refs.refs.contains { $0.name == "refs/stash" } ? stashes(git: git, in: directory) : []
 
         let checkouts = Dictionary(
@@ -36,7 +36,13 @@ enum RefDetailsLoader {
             listed[index].worktree = worktree.path
             listed[index].isWorktreeLocked = worktree.isLocked
         }
-        var remotes = RemoteDetails.grouping(try await remoteBranches, addresses: try await addresses)
+        let remoteURLs = try await urls
+        var remotes = RemoteDetails.grouping(try await remoteBranches, addresses: remoteURLs.mapValues(RemoteAddress.shown))
+        // The place comes from the URL itself, since a folder's path and a
+        // host's path look alike once they're shown.
+        for index in remotes.indices {
+            remotes[index].place = remoteURLs[remotes[index].name].map(RemoteAddress.place)
+        }
         // A remote's own main branch isn't merged into the main branch, however
         // far behind it is, and neither is another remote's of the same name.
         let main = refs.mainBranch

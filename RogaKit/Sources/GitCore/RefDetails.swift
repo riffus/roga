@@ -120,13 +120,17 @@ public struct RemoteDetails: Sendable, Hashable {
     /// Where it is, in the form that `RemoteAddress.shown(_:)` gives, or nil
     /// for a remote that has branches left but isn't configured any more.
     public var address: String?
+    /// Where it is in a word, as `RemoteAddress.place(_:)` gives it, such as
+    /// `github.com`, or nil when it isn't configured.
+    public var place: String?
     /// Its branches, sorted by name. Symbolic refs such as `origin/HEAD`
     /// aren't branches of their own, so they aren't here.
     public var branches: [RemoteBranchDetails]
 
-    public init(name: String, address: String? = nil, branches: [RemoteBranchDetails] = []) {
+    public init(name: String, address: String? = nil, place: String? = nil, branches: [RemoteBranchDetails] = []) {
         self.name = name
         self.address = address
+        self.place = place
         self.branches = branches
     }
 
@@ -277,6 +281,61 @@ public enum RemoteAddress {
         let host = authority.lastIndex(of: "@").map { authority[authority.index(after: $0)...] } ?? authority
         let path = url[url.index(after: colon)...]
         return host + (path.hasPrefix("/") ? "" : "/") + path
+    }
+
+    /// Where a remote is, in a word, for the remotes menu: its host, as in
+    /// `github.com` for `git@github.com:torvalds/linux.git`, without a prefix
+    /// that only says how to get there, such as `ssh.` in `ssh.dev.azure.com`.
+    /// A remote in a folder here is that folder's name, as in `parser.git` for
+    /// `../parser.git`, or the name of the folder a `.git` folder is in.
+    public static func place(_ url: String) -> String {
+        if let host = host(url) {
+            for prefix in ["www.", "ssh.", "altssh.", "vs-ssh."] where host.hasPrefix(prefix) {
+                let rest = host.dropFirst(prefix.count)
+                // `www.com` is a host of its own.
+                if rest.contains(".") { return String(rest) }
+            }
+            return host
+        }
+        let path = url.firstRange(of: "://").map { url[$0.upperBound...] } ?? Substring(url)
+        var folders = path.split(separator: "/")
+        if folders.count > 1, folders.last == ".git" { folders.removeLast() }
+        guard let folder = folders.last, folder != ".", folder != ".." else { return url }
+        return String(folder)
+    }
+
+    /// What someone saved in a URL to sign in with.
+    public enum Credentials: Sendable, Hashable {
+        case userName
+        case userNameAndPassword
+    }
+
+    /// The user name and password in an http or https URL, if it has them.
+    /// A URL for ssh names a user too, as `git@` does, but that's no secret,
+    /// and it has to stay for ssh to sign in as that user.
+    public static func credentials(in url: String) -> Credentials? {
+        credentialsRange(in: url).map { url[$0].contains(":") ? .userNameAndPassword : .userName }
+    }
+
+    /// A URL as someone can see it and change it: an http or https URL without
+    /// its user name and password, because a token there is a secret that
+    /// shouldn't be on the screen. Anything else stays as it is.
+    public static func editable(_ url: String) -> String {
+        guard let range = credentialsRange(in: url) else { return url }
+        var shown = url
+        // The `@` after them goes too.
+        shown.removeSubrange(range.lowerBound..<url.index(after: range.upperBound))
+        return shown
+    }
+
+    /// Where the user name and password are in an http or https URL, without
+    /// the `@` after them.
+    private static func credentialsRange(in url: String) -> Range<String.Index>? {
+        guard let scheme = url.firstRange(of: "://"), ["http", "https"].contains(url[..<scheme.lowerBound].lowercased()) else { return nil }
+        let rest = url[scheme.upperBound...]
+        let authority = rest[..<(rest.firstIndex { $0 == "/" || $0 == "?" || $0 == "#" } ?? rest.endIndex)]
+        guard let at = authority.lastIndex(of: "@") else { return nil }
+        return authority.startIndex..<at
     }
 
     /// Who owns the repository at a URL, which is the first segment of its
