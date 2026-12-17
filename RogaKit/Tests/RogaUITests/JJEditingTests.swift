@@ -521,7 +521,7 @@ struct JJEditingTests {
         undoCreating.perform()
         await settled(model)
         #expect(model.branch.failure == nil)
-        #expect(model.branch.finished == "Deleted release")
+        #expect(model.branch.finished == "Deleted")
         #expect(!(try await repository.jj("bookmark", "list")).contains("release"))
 
         // Every bookmark that's somewhere else can move there, the trunk's too.
@@ -573,7 +573,7 @@ struct JJEditingTests {
         model.jjEdits.confirm()
         await settled(model)
         #expect(model.branch.failure == nil)
-        #expect(model.branch.finished == "Deleted feature")
+        #expect(model.branch.finished == "Deleted")
         // The push can't be taken back (decision 154).
         #expect(model.branch.undoFinished == nil)
         let onOrigin = try await TestGit.make().text(GitCommand("for-each-ref", "refs/heads/feature", in: repository.origin))
