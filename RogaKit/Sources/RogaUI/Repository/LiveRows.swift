@@ -202,18 +202,18 @@ extension RepositoryModel {
         if !worktrees.contains(where: { $0.path == worktree }) {
             worktrees.insert(withOwnState(LiveWorktree(facts: WorktreeFacts(worktree: Worktree(path: worktree)))), at: 0)
         }
-        return worktrees.filter { $0.isLive || $0.path == worktree && (hasWorkingTreeRow || holdsOwnRow) }
+        return worktrees.filter { $0.isLive || $0.path == worktree && hasWorkingTreeRow }
     }
 
     /// Works out the rows before the first commit and their lines, and keeps
-    /// the selection on what it was on.
+    /// the selection on what it was on. When this worktree's row goes while
+    /// it's selected, the commit `HEAD` is on takes its place, and when the row
+    /// comes back before anything else is selected, it's selected again
+    /// (decision 193).
     ///
     /// - Parameter redrawing: Whether the list has to show its rows again even
     ///   when they're the same ones.
     func updateTopRows(redrawing: Bool = false) {
-        // An agent here may commit the files someone is looking at and finish.
-        // The row stays for as long as they do.
-        if selectedChanges.isSelected, !hasWorkingTreeRow, liveWorktree(worktree)?.agent != nil { holdsOwnRow = true }
         let rows: [TopRow]
         if fileScope != nil {
             // A file's history is this worktree's.
@@ -234,6 +234,8 @@ extension RepositoryModel {
             } else {
                 selectInPlaceOfChanges()
             }
+        } else if let row = workingTreeRow, let commit = commitInPlaceOfChanges, selectedCommit.id == commit, selectedRows.count <= 1 {
+            selectRow(row)
         } else if !selectedRows.isEmpty, rowOffset != offset {
             moveSelection(to: IndexSet(selectedRows.map { $0 + rowOffset - offset }))
         }

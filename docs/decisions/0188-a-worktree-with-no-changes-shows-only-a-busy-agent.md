@@ -1,6 +1,6 @@
 # 188. A worktree with no changes shows only a busy agent
 
-Accepted on 2026-12-15. It changes which worktrees have a row under [decision 176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md), and what a row starts with under [decision 181](0181-say-how-much-is-uncommitted-first-in-every-worktrees-row.md).
+Accepted on 2026-12-15. It changes which worktrees have a row under [decision 176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md), and what a row starts with under [decision 181](0181-say-how-much-is-uncommitted-first-in-every-worktrees-row.md). Partly superseded by [decision 193](0193-a-selected-row-with-nothing-in-it-gives-way-to-its-commit.md), which lets a selected row go once nothing is left in it and selects the commit `HEAD` is on. The rest of this decision still holds.
 
 ## Context
 

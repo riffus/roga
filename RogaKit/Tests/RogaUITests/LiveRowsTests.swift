@@ -482,30 +482,68 @@ struct LiveRowsTests {
         #expect(third.topRows.compactMap(\.worktree).contains(worktrees[2].path))
     }
 
-    /// The row of a clean worktree whose agent finishes stays while someone is
-    /// looking at it, without the agent's words.
-    @Test func aRowStaysWhileItsSelected() async throws {
+    /// The row of a clean worktree whose agent finishes goes, even while it's
+    /// selected, and the commit the worktree is on takes its place. When the
+    /// agent starts again before anything else is selected, its row is
+    /// selected again (decision 193).
+    @Test func aRowWithNothingInItGivesWayToItsCommit() async throws {
         var (first, worktrees) = try await makeModel(branches: ["one"])
+        let head = try #require(worktrees[1].facts.worktree.head)
         worktrees[1].agent = Self.worktree("a", agent: .working).agent
         first.show(liveWorktrees: worktrees)
         let second = model(of: worktrees[1], after: first)
         #expect(second.workingTreeRow == 0)
         #expect(second.selectedRows == [0])
         #expect(second.agentWords(atRow: 0) != nil)
+
         worktrees[1].agent = Self.worktree("a", agent: .finished(failed: false)).agent
         second.show(liveWorktrees: worktrees)
-        #expect(second.workingTreeRow == 0)
-        #expect(second.agentWords(atRow: 0) == nil)
-        #expect(second.rowContent(0).subject == "No changes")
-        worktrees[1].agent = nil
+        #expect(second.workingTreeRow == nil)
+        #expect(!second.selectedChanges.isSelected)
+        #expect(second.selectedCommit.id == head)
+        #expect(second.selectedRows.count == 1)
+        #expect(second.selectedRows.first.flatMap(second.commit(atRow:)) == head)
+
+        // Its next turn brings the row back, selected.
+        worktrees[1].agent = Self.worktree("a", agent: .working).agent
         second.show(liveWorktrees: worktrees)
         #expect(second.workingTreeRow == 0)
-        #expect(second.rowContent(0).subject == "No changes")
-        second.selectRow(2)
-        let commit = second.selectedCommit.id
+        #expect(second.selectedRows == [0])
+        #expect(second.selectedChanges.isSelected)
+
+        // An agent that moves to another folder takes the row with it too.
+        worktrees[1].agent = nil
+        second.show(liveWorktrees: worktrees)
         #expect(second.workingTreeRow == nil)
+        #expect(second.selectedCommit.id == head)
+
+        // Once someone has selected something else, the row comes back
+        // without taking the selection.
+        second.selectRow(0)
+        let commit = try #require(second.selectedCommit.id)
+        #expect(commit != head)
+        worktrees[1].agent = Self.worktree("a", agent: .working).agent
+        second.show(liveWorktrees: worktrees)
+        #expect(second.workingTreeRow == 0)
+        #expect(!second.selectedChanges.isSelected)
+        #expect(second.selectedCommit.id == commit)
         #expect(second.selectedRows == [1])
-        #expect(second.commit(atRow: 1) == commit)
+    }
+
+    /// Going to a worktree whose agent finished, as the title row's `1 finished`
+    /// does, while the sidebar still counts files there, ends on the commit
+    /// it's on once git finds none (decision 193).
+    @Test func aFinishedAgentsWorktreeEndsOnItsCommit() async throws {
+        var (first, worktrees) = try await makeModel(branches: ["one"])
+        let head = try #require(worktrees[1].facts.worktree.head)
+        worktrees[1].facts.uncommittedFiles = 1
+        worktrees[1].agent = Self.worktree("a", agent: .finished(failed: false)).agent
+        first.show(liveWorktrees: worktrees)
+        let second = model(of: worktrees[1], after: first)
+        second.show(uncommittedFiles: 0)
+        #expect(second.workingTreeRow == nil)
+        #expect(!second.selectedChanges.isSelected)
+        #expect(second.selectedCommit.id == head)
     }
 
     @Test func theFoldRowOpensAndCloses() async throws {
