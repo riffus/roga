@@ -69,6 +69,23 @@ struct RemoteCommandsTests {
         return fetch
     }
 
+    /// Makes the remote take `seconds` to answer each fetch, pull and push
+    /// from `work`.
+    func slowDownTheRemote(_ clones: Clones, by seconds: Double) async throws {
+        let script = clones.folder + "/slow-upload-pack"
+        try "#!/bin/sh\nsleep \(seconds)\nexec git-upload-pack \"$@\"\n".write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        try await runGit("config", "remote.origin.uploadpack", script, in: clones.work)
+    }
+
+    /// Returns once git has started `count` commands that have `verb` among
+    /// their arguments.
+    func waitForGit(_ verb: String, _ clones: Clones, count: Int = 1) async throws {
+        while clones.log.entries.filter({ $0.arguments.contains(verb) }).count < count {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
     // MARK: Where a branch stands
 
     @Test func readsWhatEachBranchTracks() async throws {
@@ -201,8 +218,10 @@ struct RemoteCommandsTests {
         let session = clones.session
         async let first = session.fetchQuietly(from: "origin", minimumInterval: .zero)
         async let second = session.fetchQuietly(from: "origin", minimumInterval: .zero)
-        _ = await (first, second)
+        let (one, other) = await (first, second)
         #expect(fetchCount(clones) == 1)
+        // The one that waited hears what became of the fetch too.
+        #expect(one == other)
     }
 
     @Test func aQuietFetchRecordsItsFailureAndKeepsTheLastDate() async throws {
@@ -261,6 +280,55 @@ struct RemoteCommandsTests {
         try await clones.session.fetch(from: "origin", in: clones.work)
         _ = await clones.session.fetchQuietly(from: "origin")
         #expect(fetchCount(clones) == 1)
+    }
+
+    /// A fetch someone asks for while Roga's own runs stops that one and takes
+    /// its place, and stays the running fetch until it ends (issue 256).
+    @Test func aFetchSomeoneAsksForTakesOverFromAQuietOne() async throws {
+        let clones = try await clones()
+        try await slowDownTheRemote(clones, by: 1)
+        let session = clones.session
+        let quiet = Task { await session.fetchQuietly(from: "origin", minimumInterval: .zero) }
+        try await waitForGit("fetch", clones)
+        let asked = Task { try await session.fetch(from: "origin", in: clones.work) }
+        try await waitForGit("fetch", clones, count: 2)
+        try await Task.sleep(for: .milliseconds(100))
+        // Due whatever the interval, because a fetch is running.
+        #expect(await session.quietFetchIsDue(minimumInterval: .seconds(3600)))
+        try await asked.value
+        // Stopping it says nothing about the remote.
+        #expect(await quiet.value.failure == nil)
+        #expect(await !session.quietFetchIsDue())
+    }
+
+    /// Roga doesn't fetch by itself while a pull runs, since the two can't run
+    /// together and nobody is waiting for the fetch (issue 257).
+    @Test func noQuietFetchStartsWhileAPullRuns() async throws {
+        let clones = try await clones()
+        try await slowDownTheRemote(clones, by: 1)
+        let session = clones.session
+        let pull = Task { try await session.pull(.fastForward, in: clones.work) }
+        try await waitForGit("pull", clones)
+        #expect(await !session.quietFetchIsDue())
+        _ = await session.fetchQuietly(from: "origin")
+        #expect(fetchCount(clones) == 0)
+        try await pull.value
+        #expect(await session.quietFetchIsDue())
+    }
+
+    /// A fetch someone asks for while a pull runs waits for the pull to end (issue 257).
+    @Test func aFetchSomeoneAsksForWaitsForAPull() async throws {
+        let clones = try await clones()
+        try await slowDownTheRemote(clones, by: 1)
+        let session = clones.session
+        let pull = Task { try await session.pull(.fastForward, in: clones.work) }
+        try await waitForGit("pull", clones)
+        try await session.fetch(from: "origin", in: clones.work)
+        try await pull.value
+        let entries = clones.log.entries
+        let pulled = try #require(entries.first { $0.arguments.contains("pull") })
+        let fetched = try #require(entries.first { $0.arguments.contains("fetch") })
+        #expect(fetched.started.timeIntervalSince(pulled.started) > 0.8)
     }
 
     @Test func beforeFetchingItSaysWhenSomeoneElseDid() async throws {

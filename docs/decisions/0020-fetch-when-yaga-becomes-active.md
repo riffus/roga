@@ -1,6 +1,6 @@
 # 20. Fetch by itself when yaga becomes active
 
-Accepted on 2026-11-03, and built straight away rather than waiting for release 2. A fetch, pull or push that someone asks for can now ask for a password, a passphrase or whether to trust a host, by [decision 144](0144-ask-in-the-window-when-git-or-ssh-needs-a-credential.md). This fetch still never asks.
+Accepted on 2026-11-03, and built straight away rather than waiting for release 2. A fetch, pull or push that someone asks for can now ask for a password, a passphrase or whether to trust a host, by [decision 144](0144-ask-in-the-window-when-git-or-ssh-needs-a-credential.md). This fetch still never asks. It also doesn't start while a pull, a push or anything else that can't run alongside a fetch is running, in any of the repository's worktrees ([issue 257](https://github.com/tmarkovski/roga/issues/257)).
 
 ## Context
 

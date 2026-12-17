@@ -100,7 +100,17 @@ extension RepositorySession {
     ///   `JJUnavailable` without a jj Roga can run.
     @concurrent
     public nonisolated func run(_ edit: JJEdit, in worktree: String) async throws {
+        if case .push = edit { return try await push(edit, in: worktree) }
         try await jjWriter(in: worktree).run(edit)
+    }
+
+    /// Pushes through jj, which can't run alongside a fetch, any more than a
+    /// push through git can: deleting a bookmark from its remote pushes, and a
+    /// fetch could bring the remote's copy back.
+    private func push(_ edit: JJEdit, in worktree: String) async throws {
+        try await withoutAFetch {
+            try await jjWriter(in: worktree).run(edit)
+        }
     }
 
     /// What the working copy's change in a jj workspace changes, cut down for
