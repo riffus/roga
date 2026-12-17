@@ -89,6 +89,11 @@ struct DiscardTests {
         let model = RepositoryModel(session: session, worktree: path, fetchesByItself: { false }, drafts: .none)
         model.branch.timeToPlayHouse = { _ in .zero }
         model.branch.timeToShowFinished = { _ in .seconds(600) }
+        // Files start as Open Every File leaves them, so that the tests see which
+        // ones fold by themselves, whatever this Mac's own setting is.
+        let (defaults, _) = AgentTestSupport.defaults()
+        defaults.set(false, forKey: DiffSettings.startsFolded)
+        model.stackedFiles.defaults = defaults
         let work = Worktree(model: model, path: path)
         for (file, text) in files { try work.write(text, to: file) }
         try await work.git("add", "--all")

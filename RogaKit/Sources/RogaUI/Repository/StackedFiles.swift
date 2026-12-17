@@ -79,10 +79,11 @@ final class StackedFiles {
     /// The files that someone folded or opened, and what their check said then:
     /// checking a file folds it, whatever it was before.
     private var folds: [Key: (isOpen: Bool, check: Check?)] = [:]
-    /// Whether every file starts folded, because the last press of the button for
-    /// all of them folded them. It's read as something else is selected, so that a
-    /// press in one window doesn't fold what's being read in another.
-    private var startsFolded = false
+    /// Whether every file starts folded, as they do until someone presses Open
+    /// Every File, and again once they press Fold Every File. It's read as
+    /// something else is selected, so that a press in one window doesn't fold
+    /// what's being read in another.
+    private var startsFolded = true
     @ObservationIgnored var defaults = UserDefaults.standard
     /// The files that show whole, rather than as the setting has it.
     private(set) var wholeFiles: Set<Key> = []
@@ -286,7 +287,7 @@ final class StackedFiles {
             openGaps = [:]
             wholePatches = [:]
             folds = [:]
-            startsFolded = defaults.bool(forKey: DiffSettings.startsFolded)
+            startsFolded = Self.startsFolded(in: defaults)
             wholeFiles = []
             heights = [:]
             extraHeights = [:]
@@ -353,6 +354,12 @@ final class StackedFiles {
     }
 
     var areAllOpen: Bool { rows.allSatisfy(isOpen) }
+
+    /// Whether every file starts folded, which they do for someone who hasn't
+    /// pressed Fold Every File or Open Every File yet.
+    static func startsFolded(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: DiffSettings.startsFolded) as? Bool ?? true
+    }
 
     /// Folds or opens every file, and has the files of whatever is selected next
     /// start that way. Opening them all opens the longest ones only here.
