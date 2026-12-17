@@ -339,7 +339,8 @@ enum DiffSettings {
     static let layout = "diffLayout"
     /// Whether the two sides of a diff are beside each other (decision 189).
     static let isSideBySide = "diffIsSideBySide"
-    /// Whether every file starts folded, as Fold Every File leaves it.
+    /// Whether every file starts folded, which it does until Open Every File is
+    /// pressed.
     static let startsFolded = "diffFilesStartFolded"
 }
 
