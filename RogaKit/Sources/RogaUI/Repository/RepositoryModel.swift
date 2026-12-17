@@ -432,9 +432,6 @@ final class RepositoryModel {
     /// The worktrees someone has opened from their rows, which stay when there
     /// are too many.
     @ObservationIgnored var openedWorktrees: Set<String> = []
-    /// Whether this worktree's row stays although nothing's going on there any
-    /// more, because someone is looking at it.
-    @ObservationIgnored var holdsOwnRow = false
     /// Whether the row for uncommitted changes should be selected once it's there,
     /// as after undoing a commit that left no row behind.
     @ObservationIgnored private var selectsChangesWhenTheyShow = false
@@ -446,6 +443,11 @@ final class RepositoryModel {
     /// The commit that was selected because the uncommitted changes went, until
     /// history has been checked for a newer one.
     @ObservationIgnored private var headInPlaceOfChanges: ObjectID?
+    /// The commit selected in place of the uncommitted changes, while nothing
+    /// else has been selected since, so that the changes are selected again
+    /// once their row is back, as when an agent here starts its next turn
+    /// (decision 193).
+    @ObservationIgnored private(set) var commitInPlaceOfChanges: ObjectID?
     /// The check that Roga becoming active started, which a newer one replaces.
     @ObservationIgnored private(set) var check: Task<Void, Never>?
     /// What changed on disk that the next look reads.
@@ -833,8 +835,9 @@ final class RepositoryModel {
     }
 
     /// Selects the commit `HEAD` is on, or in a file's history its newest
-    /// version, once the uncommitted changes that were selected are gone, as
-    /// after discarding them or a commit in a terminal (decision 177).
+    /// version, once the row for uncommitted changes that was selected is gone,
+    /// as after discarding them, a commit in a terminal (decision 177), or an
+    /// agent finishing with nothing left to commit (decision 193).
     func selectInPlaceOfChanges() {
         if fileScope != nil {
             selectRow(rowCount > 0 ? 0 : nil)
@@ -843,6 +846,7 @@ final class RepositoryModel {
             select(commit: head)
         }
         if selectedChanges.isSelected { selectRow(nil) }
+        commitInPlaceOfChanges = selectedCommit.id
     }
 
     /// Goes on to the commit `HEAD` is on now, when what took the uncommitted
@@ -852,7 +856,9 @@ final class RepositoryModel {
         if history.isComplete { headInPlaceOfChanges = nil }
         guard selectedCommit.id == old, let head = history.refs.head, head != old else { return }
         headInPlaceOfChanges = nil
+        let isInPlaceOfChanges = commitInPlaceOfChanges == old
         select(commit: head)
+        if isInPlaceOfChanges { commitInPlaceOfChanges = head }
     }
 
     /// Fetches, if it's been long enough, because Roga became active (decision
@@ -1549,13 +1555,13 @@ final class RepositoryModel {
         liveWorktrees = other.liveWorktrees
         openedWorktrees = other.openedWorktrees.union([other.worktree, worktree])
         showsAllTopRows = other.showsAllTopRows
-        holdsOwnRow = false
         topRows = []
         topRowLimit = other.topRowLimit
         showRows(of: history)
         phase = .ready
         selectsOnOpening = false
         headInPlaceOfChanges = nil
+        commitInPlaceOfChanges = nil
         if let row = workingTreeRow {
             selectRow(row)
         } else if let head = history.refs.head {
@@ -1637,6 +1643,7 @@ final class RepositoryModel {
 
     /// Selects a row, or none.
     func selectRow(_ row: Int?) {
+        commitInPlaceOfChanges = nil
         let rows = row.map { IndexSet(integer: $0) } ?? IndexSet()
         // Once the row for uncommitted changes has gone, the first commit is in
         // its place, and the panels don't show that yet.
@@ -1649,12 +1656,9 @@ final class RepositoryModel {
             selectedCommit.show(nil, keepingFile: true)
             selectedChanges.preferredPath = fileScope?.path
             selectedChanges.select()
-            holdsOwnRow = !hasWorkingTreeRow
             return
         }
         selectedChanges.deselect()
-        // After this, since the row may go now that nobody's looking at it.
-        defer { letGoOfOwnRow() }
         guard let row, let history, row >= rowOffset, row - rowOffset < listedRows.count else {
             selectedCommit.show(nil)
             selectedFile.show(nil, in: nil)
@@ -1677,13 +1681,6 @@ final class RepositoryModel {
         revealRow(row)
     }
 
-    /// Lets this worktree's row go, if it only stayed while it was selected.
-    private func letGoOfOwnRow() {
-        guard holdsOwnRow else { return }
-        holdsOwnRow = false
-        updateTopRows()
-    }
-
     /// Moves the selection to where the rows it was on are now.
     func moveSelection(to rows: IndexSet) {
         selectedRows = rows
@@ -1698,6 +1695,7 @@ final class RepositoryModel {
     /// diff when they're a run on one line, or compared when there are two
     /// (decision 56). A worktree's row isn't one of several.
     func selectRows(_ rows: IndexSet) {
+        commitInPlaceOfChanges = nil
         var rows = rows
         if rows.count > 1 { rows.remove(integersIn: 0..<rowOffset) }
         guard rows.count > 1, let history else {
