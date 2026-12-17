@@ -26,10 +26,16 @@ public actor RepositorySession {
     private var statusRuns: [String: StatusRun] = [:]
     private var commitGraphUpdate: Task<CommitGraphUpdate, any Error>?
     /// The running fetch. There's only ever one, because every worktree shares
-    /// the repository's remote branches.
+    /// the repository's remote branches, and nothing in `withoutAFetch(_:)`
+    /// runs alongside it.
     private var runningFetch: Task<(any Error)?, Never>?
     /// Whether Roga started the running fetch by itself, so nobody needs it.
     private var runningFetchIsQuiet = false
+    /// How many of the things that can't run alongside a fetch are running,
+    /// in `withoutAFetch(_:)`.
+    private var runningWithoutAFetch = 0
+    /// Fetches someone asked for, waiting for those to end.
+    private var fetchesWaiting: [CheckedContinuation<Void, Never>] = []
     /// When the last quiet fetch started.
     private var lastQuietFetch: ContinuousClock.Instant?
     /// What became of the last fetch.
@@ -477,8 +483,9 @@ public actor RepositorySession {
     ///
     /// - Throws: `GitError` when git refuses or stops on a conflict, which says why.
     public func integrate(_ integration: BranchIntegration, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        try await integration.run(in: worktree, git: git)
+        try await withoutAFetch {
+            try await integration.run(in: worktree, git: git)
+        }
     }
 
     /// Finds out what's worth knowing before applying a commit to a worktree's
@@ -539,8 +546,9 @@ public actor RepositorySession {
     ///
     /// - Throws: `GitError` when git refuses, which says why.
     public func removeRemote(_ name: String, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        _ = try await Self.run(Self.removeRemoteArguments(name), in: worktree, git: git)
+        try await withoutAFetch {
+            _ = try await Self.run(Self.removeRemoteArguments(name), in: worktree, git: git)
+        }
     }
 
     /// A remote's name and the URLs it fetches from and pushes to, as git has
@@ -573,16 +581,17 @@ public actor RepositorySession {
     /// - Throws: `GitError` when git refuses, or `JJError` when jj does, which
     ///   says why. What ran before that stays done.
     public func edit(_ edit: RemoteEdit, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        if let rename = edit.renameArguments {
-            if let jj = await jjFetcher(from: worktree) {
-                try await jj.renameRemote(edit.remote.name, to: edit.name)
-            } else {
-                _ = try await Self.run(rename, in: worktree, git: git)
+        try await withoutAFetch {
+            if let rename = edit.renameArguments {
+                if let jj = await jjFetcher(from: worktree) {
+                    try await jj.renameRemote(edit.remote.name, to: edit.name)
+                } else {
+                    _ = try await Self.run(rename, in: worktree, git: git)
+                }
             }
-        }
-        for arguments in edit.urlCommands {
-            _ = try await Self.run(arguments, in: worktree, git: git)
+            for arguments in edit.urlCommands {
+                _ = try await Self.run(arguments, in: worktree, git: git)
+            }
         }
     }
 
@@ -604,8 +613,9 @@ public actor RepositorySession {
     ///
     /// - Throws: `GitError` when git refuses, which says why.
     public func fastForward(branch: String, to upstream: String, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        _ = try await Self.run(Self.fastForwardArguments(branch: branch, upstream: upstream), in: worktree, git: git)
+        try await withoutAFetch {
+            _ = try await Self.run(Self.fastForwardArguments(branch: branch, upstream: upstream), in: worktree, git: git)
+        }
     }
 
     /// Says how every branch and remote branch stands against a commit, which a
@@ -691,8 +701,13 @@ public actor RepositorySession {
     /// Whether `fetchQuietly(from:minimumInterval:timeLimit:)` would have
     /// anything to do: a fetch to run, or one that's running to wait for. A
     /// window asks first, so that it shows a fetch only when there is one.
+    ///
+    /// None is due while something that can't run alongside a fetch runs, such
+    /// as a pull in another worktree, because nobody would be waiting for this
+    /// one (issue 257).
     public func quietFetchIsDue(minimumInterval: Duration = quietFetchInterval) -> Bool {
         if runningFetch != nil { return true }
+        if runningWithoutAFetch > 0 { return false }
         guard let lastQuietFetch else { return true }
         return ContinuousClock.now - lastQuietFetch >= minimumInterval
     }
@@ -714,7 +729,7 @@ public actor RepositorySession {
         // while it's found.
         let jj = await jjFetcher(from: (location.commonDirectory as NSString).deletingLastPathComponent)
         if let runningFetch {
-            _ = await runningFetch.value
+            finish(runningFetch, failure: await runningFetch.value)
             return lastFetch()
         }
         guard quietFetchIsDue(minimumInterval: minimumInterval) else { return lastFetch() }
@@ -754,14 +769,19 @@ public actor RepositorySession {
         (["jj"] + JJWriter.fetchArguments(from: remote)[0]).map(ShellQuoting.quoted).joined(separator: " ")
     }
 
-    /// Fetches because someone asked to, whenever Roga last did.
+    /// Fetches because someone asked to, whenever Roga last did, once nothing
+    /// that can't run alongside a fetch is running. A fetch Roga started by
+    /// itself stops for it, and one that someone else asked for runs to its end
+    /// first.
     ///
     /// - Throws: `GitError` when git can't fetch, or `JJError` when jj can't,
     ///   which says why.
     public func fetch(from remote: String, in worktree: String) async throws {
-        await clearTheWayForSomeone()
         let git = git
+        // Before taking its turn, since finding jj can wait, and something else
+        // could start in between.
         let jj = await jjFetcher(from: worktree)
+        await takeTurnToFetch()
         let command = RemoteCommands.asked(Self.fetchArguments(from: remote), in: worktree)
         lastQuietFetch = .now
         if let error = await runFetch(isQuiet: false, { () async throws(any Error) in
@@ -783,18 +803,53 @@ public actor RepositorySession {
         return try? await jjWriter(in: folder)
     }
 
-    /// Clears the way for something someone asked for, which can't run alongside
-    /// a fetch. A fetch that Roga started by itself is stopped, since nobody is
-    /// waiting for it and it may be on a slow connection, and it can run again as
-    /// soon as Roga next has a reason to fetch. One that someone asked for runs to
-    /// its end.
-    private func clearTheWayForSomeone() async {
-        guard let runningFetch else { return }
-        if runningFetchIsQuiet {
-            runningFetch.cancel()
-            lastQuietFetch = nil
+    /// Runs something someone asked for that can't run alongside a fetch, such
+    /// as a pull, a push or deleting a branch from a remote, once any fetch
+    /// that's running has stopped. No fetch starts until it's done: one that
+    /// someone asks for waits, and Roga doesn't start one by itself (issue 257).
+    /// Several of these can run at once, as in different worktrees.
+    ///
+    /// A fetch that Roga started by itself is stopped, since nobody is waiting
+    /// for it and it may be on a slow connection, and it can run again as soon
+    /// as Roga next has a reason to fetch. One that someone asked for runs to its
+    /// end.
+    func withoutAFetch(_ work: () async throws -> Void) async throws {
+        await stopFetching()
+        runningWithoutAFetch += 1
+        defer {
+            runningWithoutAFetch -= 1
+            if runningWithoutAFetch == 0 {
+                let waiting = fetchesWaiting
+                fetchesWaiting = []
+                for fetch in waiting { fetch.resume() }
+            }
         }
-        _ = await runningFetch.value
+        try await work()
+    }
+
+    /// Returns once no fetch is running, stopping any that Roga started by
+    /// itself and waiting for any that someone asked for. Another fetch can
+    /// start while it waits, so it waits until there's none.
+    private func stopFetching() async {
+        while let fetch = runningFetch {
+            if runningFetchIsQuiet {
+                fetch.cancel()
+                lastQuietFetch = nil
+            }
+            finish(fetch, failure: await fetch.value)
+        }
+    }
+
+    /// Returns when a fetch that someone asked for can start: when no other
+    /// fetch is running, and nothing in `withoutAFetch(_:)` is either. Both
+    /// hold when it returns, and the fetch has to start before anything else
+    /// on the session's actor can run.
+    private func takeTurnToFetch() async {
+        while true {
+            await stopFetching()
+            guard runningWithoutAFetch > 0 else { return }
+            await withCheckedContinuation { fetchesWaiting.append($0) }
+        }
     }
 
     /// Runs a fetch as the running one, records what became of it, and returns
@@ -812,6 +867,17 @@ public actor RepositorySession {
         runningFetch = task
         runningFetchIsQuiet = isQuiet
         let failure = await task.value
+        finish(task, failure: failure)
+        return failure
+    }
+
+    /// Records what became of a fetch that has ended, unless that's been done.
+    /// Whatever was waiting for it can hear that it ended before the fetch's
+    /// own caller does, and something else can start a fetch in between, so
+    /// whichever hears first records it, and only while it's still the running
+    /// fetch (issue 256).
+    private func finish(_ fetch: Task<(any Error)?, Never>, failure: (any Error)?) {
+        guard runningFetch == fetch else { return }
         runningFetch = nil
         runningFetchIsQuiet = false
         switch failure {
@@ -824,7 +890,6 @@ public actor RepositorySession {
         case let failure?:
             fetchRecord = FetchRecord(lastFetched: lastFetch().lastFetched, failure: (failure as? GitError)?.message ?? String(describing: failure))
         }
-        return failure
     }
 
     /// What became of the last fetch. Before Roga has fetched, the date of
@@ -840,8 +905,9 @@ public actor RepositorySession {
     ///
     /// - Throws: `GitError` when git refuses or hits a conflict, which says why.
     public func pull(_ pull: Pull, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        _ = try await Self.run(pull.arguments, in: worktree, git: git)
+        try await withoutAFetch {
+            _ = try await Self.run(pull.arguments, in: worktree, git: git)
+        }
     }
 
     /// Makes this the way the repository pulls from now on, in its own git config,
@@ -858,8 +924,9 @@ public actor RepositorySession {
     ///
     /// - Throws: `GitError` when git refuses, which says why.
     public func push(_ push: Push, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        _ = try await Self.run(push.arguments, in: worktree, git: git)
+        try await withoutAFetch {
+            _ = try await Self.run(push.arguments, in: worktree, git: git)
+        }
     }
 
     /// Pushes a bookmark through jj from a jj workspace, first moving it to
@@ -869,16 +936,17 @@ public actor RepositorySession {
     /// - Throws: `JJError` when jj refuses, as for a change with no
     ///   description, or `JJUnavailable` without a jj Roga can run.
     public func push(_ push: JJPush, in worktree: String) async throws {
-        await clearTheWayForSomeone()
-        let writer = try await jjWriter(in: worktree)
-        if let move = push.move {
-            if push.createsBookmark {
-                try await writer.createBookmark(push.bookmark, at: move.commit)
-            } else {
-                try await writer.setBookmark(push.bookmark, to: move.commit, allowingBackwards: move.isBackwards)
+        try await withoutAFetch {
+            let writer = try await jjWriter(in: worktree)
+            if let move = push.move {
+                if push.createsBookmark {
+                    try await writer.createBookmark(push.bookmark, at: move.commit)
+                } else {
+                    try await writer.setBookmark(push.bookmark, to: move.commit, allowingBackwards: move.isBackwards)
+                }
             }
+            try await writer.push(bookmark: push.bookmark, to: push.remote)
         }
-        try await writer.push(bookmark: push.bookmark, to: push.remote)
     }
 
     /// Finds out what deleting a branch would come to, without changing anything.
@@ -927,8 +995,10 @@ public actor RepositorySession {
     ///
     /// - Throws: `GitError` when git refuses, which says why.
     public func delete(_ deletion: BranchDeletion, in worktree: String) async throws {
-        if case .remote = deletion.place { await clearTheWayForSomeone() }
-        try await deletion.run(in: worktree, git: git)
+        guard case .remote = deletion.place else { return try await deletion.run(in: worktree, git: git) }
+        try await withoutAFetch {
+            try await deletion.run(in: worktree, git: git)
+        }
     }
 
     /// Finds out what each way of deleting a linked worktree would come to, without
@@ -976,23 +1046,24 @@ public actor RepositorySession {
     /// - Throws: `GitError` when git refuses to remove the worktree, so nothing has
     ///   changed, or `WorktreeDeletion.Stopped` when it stopped after that.
     public func delete(_ deletion: WorktreeDeletion) async throws {
-        await clearTheWayForSomeone()
-        let directory = location.commonDirectory
-        if let jjWorkspace = deletion.jjWorkspace {
-            try await delete(jjWorkspace, of: deletion)
-            return
-        }
-        _ = try await Self.run(deletion.removeArguments, in: directory, git: git)
-        do {
-            try await deletion.branch?.run(in: directory, git: git)
-        } catch {
-            throw WorktreeDeletion.Stopped(at: .branch, message: (error as? GitError)?.message ?? String(describing: error))
-        }
-        guard let remoteBranch = deletion.remoteBranch else { return }
-        do {
-            try await delete(remoteBranch, in: directory)
-        } catch {
-            throw WorktreeDeletion.Stopped(at: .remoteBranch, message: (error as? GitError)?.message ?? String(describing: error))
+        try await withoutAFetch {
+            let directory = location.commonDirectory
+            if let jjWorkspace = deletion.jjWorkspace {
+                try await delete(jjWorkspace, of: deletion)
+                return
+            }
+            _ = try await Self.run(deletion.removeArguments, in: directory, git: git)
+            do {
+                try await deletion.branch?.run(in: directory, git: git)
+            } catch {
+                throw WorktreeDeletion.Stopped(at: .branch, message: (error as? GitError)?.message ?? String(describing: error))
+            }
+            guard let remoteBranch = deletion.remoteBranch else { return }
+            do {
+                try await delete(remoteBranch, in: directory)
+            } catch {
+                throw WorktreeDeletion.Stopped(at: .remoteBranch, message: (error as? GitError)?.message ?? String(describing: error))
+            }
         }
     }
 
