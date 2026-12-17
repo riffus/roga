@@ -131,6 +131,95 @@ struct RefDetailsParserTests {
         #expect(RemoteAddress.shown(url) == shown)
     }
 
+    @Test(arguments: [
+        ("https://github.com/torvalds/linux.git", "github.com"),
+        ("git@github.com:a/b.git", "github.com"),
+        ("ssh://git@ssh.github.com:443/a/b.git", "github.com"),
+        ("https://www.GitHub.com/a/b", "github.com"),
+        ("https://northwind@dev.azure.com/northwind/api/_git/api", "dev.azure.com"),
+        ("git@ssh.dev.azure.com:v3/northwind/api/api", "dev.azure.com"),
+        ("northwind@vs-ssh.visualstudio.com:v3/northwind/api/api", "visualstudio.com"),
+        ("https://northwind.visualstudio.com/api/_git/api", "northwind.visualstudio.com"),
+        ("ssh://git@altssh.gitlab.com:443/a/b.git", "gitlab.com"),
+        ("git@git.example.com:a/b.git", "git.example.com"),
+        // Leaving out `www.` mustn't leave only the top-level domain.
+        ("https://www.com/a.git", "www.com"),
+        ("/Users/me/git/parser.git", "parser.git"),
+        ("/Users/me/git/parser/.git", "parser"),
+        ("/Users/me/git/parser/", "parser"),
+        ("../sibling", "sibling"),
+        ("file:///srv/git/b.git", "b.git"),
+        ("..", ".."),
+        (".", "."),
+    ])
+    func saysWhereARemoteIsInAWord(url: String, place: String) {
+        #expect(RemoteAddress.place(url) == place)
+    }
+
+    @Test func leavesTheCredentialsOutOfAURLSomeoneEdits() {
+        #expect(RemoteAddress.editable("https://ana:secret-token@github.com/a/b.git") == "https://github.com/a/b.git")
+        #expect(RemoteAddress.editable("https://x-access-token:a@b@github.com/a/b.git") == "https://github.com/a/b.git")
+        #expect(RemoteAddress.editable("HTTPS://northwind@dev.azure.com/northwind/api/_git/api") == "HTTPS://dev.azure.com/northwind/api/_git/api")
+        // An `@` in the path isn't a user name.
+        #expect(RemoteAddress.editable("https://example.com/@team/b.git") == "https://example.com/@team/b.git")
+        // ssh needs its user to sign in as.
+        #expect(RemoteAddress.editable("git@github.com:a/b.git") == "git@github.com:a/b.git")
+        #expect(RemoteAddress.editable("ssh://git@example.com:2222/a/b.git") == "ssh://git@example.com:2222/a/b.git")
+        #expect(RemoteAddress.editable("/srv/git/b.git") == "/srv/git/b.git")
+
+        #expect(RemoteAddress.credentials(in: "https://ana:secret-token@github.com/a/b.git") == .userNameAndPassword)
+        #expect(RemoteAddress.credentials(in: "https://northwind@dev.azure.com/northwind/api/_git/api") == .userName)
+        #expect(RemoteAddress.credentials(in: "https://github.com/a/b.git") == nil)
+        #expect(RemoteAddress.credentials(in: "git@github.com:a/b.git") == nil)
+    }
+
+    @Test func aRemoteEditRunsOnlyWhatChanged() {
+        let origin = RemoteSetup(name: "origin", url: "https://ana:token@github.com/a/b.git", pushURL: "git@github.com:a/b.git")
+        let start = RemoteEdit(origin)
+        #expect(start.url == "https://github.com/a/b.git")
+        #expect(start.pushURL == "git@github.com:a/b.git")
+        // The token stays, since nothing's been typed.
+        #expect(start.commands.isEmpty)
+        #expect(!start.canBeSaved(among: ["origin"]))
+
+        var renamed = start
+        renamed.name = "upstream"
+        #expect(renamed.commands == [["remote", "rename", "origin", "upstream"]])
+        #expect(renamed.urlCommands.isEmpty)
+        #expect(renamed.canBeSaved(among: ["origin", "fork"]))
+        renamed.name = "fork"
+        #expect(renamed.problem(among: ["origin", "fork"]) == .nameTaken)
+        // Its own name isn't taken.
+        #expect(start.problem(among: ["origin"]) == nil)
+
+        var moved = renamed
+        moved.name = "upstream"
+        moved.url = "https://github.com/a/c.git"
+        moved.pushURL = "git@github.com:a/c.git"
+        #expect(moved.commands == [
+            ["remote", "rename", "origin", "upstream"],
+            ["remote", "set-url", "upstream", "https://github.com/a/c.git"],
+            ["remote", "set-url", "--push", "upstream", "git@github.com:a/c.git"],
+        ])
+
+        // An emptied push URL goes, and so does one that's the pull URL.
+        var pushesToPull = start
+        pushesToPull.pushURL = ""
+        #expect(pushesToPull.commands == [["config", "--unset-all", "remote.origin.pushurl"]])
+        pushesToPull.pushURL = pushesToPull.url
+        #expect(pushesToPull.commands == [["config", "--unset-all", "remote.origin.pushurl"]])
+
+        // Without one, there's nothing to take away.
+        var plain = RemoteEdit(RemoteSetup(name: "origin", url: "/srv/b.git"))
+        #expect(plain.pushURL == "")
+        plain.pushURL = "/srv/b.git"
+        #expect(plain.commands.isEmpty)
+        plain.pushURL = "/srv/push.git"
+        #expect(plain.commands == [["remote", "set-url", "--push", "origin", "/srv/push.git"]])
+        plain.url = ""
+        #expect(!plain.canBeSaved(among: ["origin"]))
+    }
+
     @Test func putsBranchesUnderTheLongestRemoteNameTheyStartWith() throws {
         let id = try #require(ObjectID(hex: commit))
         func branch(_ name: String) -> RemoteBranchDetails {

@@ -224,19 +224,29 @@ struct RefsCard: View {
             remotes,
             isBusy: model.branch.isBusy,
             add: { [model] in run { model.branch.remoteDraft = BranchModel.RemoteDraft() } },
+            edit: { [model] remote in run { Task { await model.branch.startEditing(remote: remote.name) } } },
             remove: { [model] remote in run { model.askToRemove(remote: remote) } }
         )
     }
 
-    static func remoteEntries(_ remotes: [RemoteDetails], isBusy: Bool, add: @escaping () -> Void, remove: @escaping (RemoteDetails) -> Void) -> [RefMenu.Entry] {
+    /// Each remote says where it is beside its name, as in `github.com`, so
+    /// that which is which shows without opening them.
+    static func remoteEntries(
+        _ remotes: [RemoteDetails],
+        isBusy: Bool,
+        add: @escaping () -> Void,
+        edit: @escaping (RemoteDetails) -> Void,
+        remove: @escaping (RemoteDetails) -> Void
+    ) -> [RefMenu.Entry] {
         let rows = remotes.map { remote -> RefMenu.Entry in
             guard let address = remote.address else {
                 // One that has branches left but isn't configured any more is
-                // something git can't remove.
+                // something git can't change or remove.
                 return .submenu(RefMenu.Title(remote.name), value: "Configuration missing", isEnabled: false, entries: [])
             }
-            return .submenu(RefMenu.Title(remote.name), entries: [
+            return .submenu(RefMenu.Title(remote.name), value: remote.place, entries: [
                 .header(RefMenu.Title(address)),
+                .command("Edit…", isEnabled: !isBusy) { edit(remote) },
                 .command("Remove…", isDestructive: true, isEnabled: !isBusy) { remove(remote) },
             ])
         }

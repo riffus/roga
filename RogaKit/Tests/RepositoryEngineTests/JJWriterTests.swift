@@ -480,6 +480,22 @@ struct JJWriterTests {
         #expect(try repository.operationCount() == operations)
     }
 
+    @Test func jjRenamesARemoteSoThatItsBookmarksStayTracked() async throws {
+        let repository = try await JJRepository.makeForEditing()
+        let session = try await session(repository)
+        try await session.run(.track(bookmark: "main", remote: "origin"), in: repository.main)
+        var edit = RemoteEdit(try await session.setup(ofRemote: "origin", in: repository.main))
+        #expect(edit.url == repository.origin)
+        edit.name = "upstream"
+
+        try await session.edit(edit, in: repository.main)
+
+        #expect(try await repository.jj("bookmark", "list", "--tracked", "--template", #"name ++ "@" ++ remote ++ "\n""#).contains("main@upstream"))
+        let git = try await TestGit.make()
+        #expect(try await git.text(GitCommand("remote", in: repository.main)) == "upstream")
+        #expect(try await git.text(GitCommand("for-each-ref", "--format=%(refname)", "refs/remotes/", in: repository.main)).contains("refs/remotes/upstream/main"))
+    }
+
     @Test func rebasingOntoTheTrunkBringsTheWorkingCopyUpToIt() async throws {
         let repository = try await JJRepository.makeForEditing()
         let session = try await session(repository)

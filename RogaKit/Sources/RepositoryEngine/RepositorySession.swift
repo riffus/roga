@@ -543,6 +543,49 @@ public actor RepositorySession {
         _ = try await Self.run(Self.removeRemoteArguments(name), in: worktree, git: git)
     }
 
+    /// A remote's name and the URLs it fetches from and pushes to, as git has
+    /// them set up, for changing them. It fetches from its first URL, and
+    /// pushes to its first push URL, if it has one.
+    ///
+    /// - Throws: `GitError` when the remote has no URL, as for one that isn't
+    ///   configured any more.
+    @concurrent
+    public nonisolated func setup(ofRemote name: String, in worktree: String) async throws -> RemoteSetup {
+        let urls = try await git.text(GitCommand(["config", "--get-all", "remote.\(name).url"], in: worktree))
+        var pushURLs = GitCommand(["config", "--get-all", "remote.\(name).pushurl"], in: worktree)
+        // git exits with status 1 when there's no push URL.
+        pushURLs.successStatuses = [0, 1]
+        let pushURL = try await git.text(pushURLs).split(separator: "\n").first.map(String.init)
+        return RemoteSetup(name: name, url: urls.split(separator: "\n").first.map(String.init) ?? urls, pushURL: pushURL)
+    }
+
+    /// What renames a remote in a repository jj shares, by its arguments after
+    /// `jj`, for the dialog that shows it.
+    public nonisolated static func jjRenameRemoteArguments(_ name: String, to newName: String) -> [String] {
+        JJWriter.renameRemoteArguments(name, to: newName)
+    }
+
+    /// Changes a remote's name and URLs to what's been typed, without fetching.
+    /// In a repository jj shares, jj renames it, so that the bookmarks that
+    /// track its bookmarks still do. Either way, the remote-tracking branches
+    /// and the settings of the branches that use it follow the new name.
+    ///
+    /// - Throws: `GitError` when git refuses, or `JJError` when jj does, which
+    ///   says why. What ran before that stays done.
+    public func edit(_ edit: RemoteEdit, in worktree: String) async throws {
+        await clearTheWayForSomeone()
+        if let rename = edit.renameArguments {
+            if let jj = await jjFetcher(from: worktree) {
+                try await jj.renameRemote(edit.remote.name, to: edit.name)
+            } else {
+                _ = try await Self.run(rename, in: worktree, git: git)
+            }
+        }
+        for arguments in edit.urlCommands {
+            _ = try await Self.run(arguments, in: worktree, git: git)
+        }
+    }
+
     /// The names of the repository's remotes, from A to Z.
     @concurrent
     public nonisolated func remoteNames(in worktree: String) async throws -> [String] {

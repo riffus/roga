@@ -114,8 +114,9 @@ private struct BranchChoiceSheet: View {
     }
 }
 
-/// Asks for a remote's name and where it pulls from and pushes to, and shows the
-/// commands as they're typed (decision 29).
+/// Asks for a remote's name and where it pulls from and pushes to, for a new one
+/// or one that's being changed, and shows the commands as they're typed
+/// (decision 29).
 private struct AddRemoteSheet: View {
     let model: RepositoryModel
     /// What's typed so far, for while the sheet closes and the draft has gone.
@@ -668,6 +669,7 @@ extension BranchModel {
     /// there and its commands have a height of their own, because a sheet can't
     /// change size and URLs can be long.
     func dialog(for draft: RemoteDraft, among remotes: [String]) -> DialogContent {
+        if let edit = draft.edit { return dialog(for: edit, among: remotes) }
         let cancel = { [weak self] in self?.remoteDraft = nil; return () }
         let remote = draft.remote
         let note: DialogText = switch remote.problem(among: remotes) {
@@ -697,6 +699,55 @@ extension BranchModel {
 
     /// Five lines, which is both URLs wrapped once and the fetch. Longer ones scroll.
     private static let addRemoteCommandsHeight: CGFloat = 120
+
+    /// What changing a remote runs, which fills in as it's typed: only what
+    /// changes, and a fetch when it's to fetch from somewhere else. A remote
+    /// in a repository jj shares is renamed by jj.
+    private func dialog(for edit: RemoteEdit, among remotes: [String]) -> DialogContent {
+        let cancel = { [weak self] in self?.remoteDraft = nil; return () }
+        let note: DialogText = switch edit.problem(among: remotes) {
+        case .nameTaken: "\(code: edit.name) is already a remote."
+        case .badName: "A remote's name can't have spaces or start with a hyphen."
+        case .badURL: "A URL can't start with a hyphen."
+        case nil: Self.credentialsNote(for: edit.remote) ?? "Without a push URL, pushes go to the pull URL."
+        }
+        var terminal: [TerminalLine] = []
+        if let rename = edit.renameArguments {
+            terminal.append(session.location.isJJ
+                ? .program(ProgramCommand("jj", RepositorySession.jjRenameRemoteArguments(edit.remote.name, to: edit.name)))
+                : .command(rename))
+        }
+        terminal += edit.urlCommands.map(TerminalLine.command)
+        if edit.changesURL { terminal.append(.command(RepositorySession.fetchArguments(from: edit.name))) }
+        if terminal.isEmpty { terminal = [.comment("Nothing to change yet")] }
+        return DialogContent(
+            id: "editRemote",
+            title: "Edit \(edit.remote.name)",
+            message: "This changes the remote's name and URLs in this repository. Nothing changes on the remote itself.",
+            note: note,
+            terminal: terminal,
+            terminalHeight: Self.addRemoteCommandsHeight,
+            buttons: [
+                .cancel(cancel),
+                .init(title: "Save", kind: .primary, isEnabled: edit.canBeSaved(among: remotes) && !isBusy) { [weak self] in
+                    self?.saveDraftedEdit(among: remotes)
+                },
+            ],
+            dismiss: cancel
+        )
+    }
+
+    /// What happens to a user name and password saved in a remote's URL, which
+    /// the fields leave out so that they stay off the screen.
+    private static func credentialsNote(for remote: RemoteSetup) -> DialogText? {
+        let fields: [(String, String?)] = [("pull URL", remote.url), ("push URL", remote.pushURL)]
+        let saved = fields.compactMap { field, url in url.flatMap { RemoteAddress.credentials(in: $0) }.map { (field, $0) } }
+        guard let (field, credentials) = saved.first else { return nil }
+        return switch credentials {
+        case .userName: "Changing the \(field) drops the user name saved in it."
+        case .userNameAndPassword: "Changing the \(field) drops the user name and password saved in it."
+        }
+    }
 
     /// What a deletion loses, as the vision asks of destructive operations, and the
     /// command, since it can't be taken back from here.

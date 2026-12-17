@@ -684,6 +684,102 @@ struct HistoryActionsTests {
         #expect(work.model.relation(of: main)?.upstream == nil)
     }
 
+    @Test func renamingARemoteTakesWhatUsesItAlong() async throws {
+        let work = try await worktree()
+        let main = "refs/heads/main"
+        await work.branch.startEditing(remote: "origin")
+        let start = try #require(work.branch.remoteDraft)
+        #expect(start.editing?.name == "origin")
+        #expect(start.url == (try await git("config", "remote.origin.url", in: work.path)))
+        #expect(start.pushURL == "")
+        let untouched = work.branch.dialog(for: start, among: work.model.remoteNames)
+        #expect(untouched.title == "Edit origin")
+        #expect(untouched.buttons.last?.isEnabled == false)
+        #expect(untouched.terminal == [.comment("Nothing to change yet")])
+
+        work.branch.remoteDraft?.name = "upstream"
+        let renamed = work.branch.dialog(for: try #require(work.branch.remoteDraft), among: work.model.remoteNames)
+        #expect(renamed.terminal == [.command(["remote", "rename", "origin", "upstream"])])
+        #expect(renamed.buttons.last?.isEnabled == true)
+        work.branch.saveDraftedEdit(among: work.model.remoteNames)
+        #expect(work.branch.remoteDraft == nil)
+        await settled(work)
+        await work.model.refRelationsUpdate?.value
+        #expect(work.branch.failure == nil)
+        #expect(work.branch.finished == "Renamed origin to upstream")
+        #expect(try await git("remote", in: work.path) == "upstream")
+        #expect(try await git("config", "branch.main.remote", in: work.path) == "upstream")
+        #expect(try await head(work, "refs/remotes/upstream/main") == changeTheApp)
+        #expect(work.model.remoteNames == ["upstream"])
+        #expect(work.model.relation(of: main)?.upstream?.name == "refs/remotes/upstream/main")
+    }
+
+    @Test func changingARemotesURLsFetchesFromTheNewOne() async throws {
+        let work = try await worktree()
+        // A copy, since the clone came from the fixture itself.
+        let other = try makeTemporaryFolder() + "/other.git"
+        try await git("clone", "--quiet", "--bare", try await Fixture.repository("basic"), other, in: work.path)
+        await work.branch.startEditing(remote: "origin")
+        work.branch.remoteDraft?.url = other
+        work.branch.remoteDraft?.pushURL = "https://example.com/push.git"
+        let dialog = work.branch.dialog(for: try #require(work.branch.remoteDraft), among: work.model.remoteNames)
+        #expect(dialog.terminal == [
+            .command(["remote", "set-url", "origin", other]),
+            .command(["remote", "set-url", "--push", "origin", "https://example.com/push.git"]),
+            .command(["fetch", "origin"]),
+        ])
+        work.branch.saveDraftedEdit(among: work.model.remoteNames)
+        await settled(work)
+        #expect(work.branch.failure == nil)
+        #expect(work.branch.finished == "Changed origin")
+        #expect(try await git("config", "remote.origin.url", in: work.path) == other)
+        #expect(try await git("config", "remote.origin.pushurl", in: work.path) == "https://example.com/push.git")
+
+        // Emptying the push URL takes it away, so pushes go to the pull URL.
+        await work.branch.startEditing(remote: "origin")
+        #expect(work.branch.remoteDraft?.pushURL == "https://example.com/push.git")
+        work.branch.remoteDraft?.pushURL = ""
+        work.branch.saveDraftedEdit(among: work.model.remoteNames)
+        await settled(work)
+        #expect(work.branch.failure == nil)
+        #expect(!(try await git("config", "--get-regexp", #"^remote\.origin\."#, in: work.path)).contains("pushurl"))
+    }
+
+    @Test func aSavedTokenStaysOffTheScreenAndInTheURL() async throws {
+        let work = try await worktree()
+        try await git("remote", "set-url", "origin", "https://ana:secret@example.com/a/b.git", in: work.path)
+        await changedBehindItsBack(work)
+        await work.branch.startEditing(remote: "origin")
+        let draft = try #require(work.branch.remoteDraft)
+        #expect(draft.url == "https://example.com/a/b.git")
+        let dialog = work.branch.dialog(for: draft, among: work.model.remoteNames)
+        #expect(dialog.note?.plain == "Changing the pull URL drops the user name and password saved in it.")
+
+        work.branch.remoteDraft?.name = "upstream"
+        work.branch.saveDraftedEdit(among: work.model.remoteNames)
+        await settled(work)
+        #expect(work.branch.failure == nil)
+        #expect(try await git("config", "remote.upstream.url", in: work.path) == "https://ana:secret@example.com/a/b.git")
+    }
+
+    @Test func aNewURLThatCantBeFetchedStaysAndTheDialogSaysSo() async throws {
+        let work = try await worktree()
+        let nowhere = try makeTemporaryFolder() + "/nothing-here.git"
+        await work.branch.startEditing(remote: "origin")
+        work.branch.remoteDraft?.url = nowhere
+        work.branch.saveDraftedEdit(among: work.model.remoteNames)
+        await settled(work)
+        #expect(work.branch.failure?.title == "Changed origin, but can't fetch from it")
+        #expect(try await git("config", "remote.origin.url", in: work.path) == nowhere)
+    }
+
+    @Test func aRemoteThatsGoneCantBeEdited() async throws {
+        let work = try await worktree()
+        await work.branch.startEditing(remote: "gone")
+        #expect(work.branch.remoteDraft == nil)
+        #expect(work.branch.failure?.title == "Can't change gone")
+    }
+
     @Test func theAddDialogFillsInItsCommandsAndHoldsBackUntilItsRight() async throws {
         let work = try await worktree()
         let empty = work.branch.dialog(for: .init(), among: ["origin"])

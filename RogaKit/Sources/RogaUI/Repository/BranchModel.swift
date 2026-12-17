@@ -123,13 +123,33 @@ final class BranchModel {
         var name = ""
         var url = ""
         var pushURL = ""
+        /// The remote being changed, or nil for a new one.
+        var editing: RemoteSetup?
+
+        init(name: String = "", url: String = "", pushURL: String = "") {
+            self.name = name
+            self.url = url
+            self.pushURL = pushURL
+        }
+
+        /// A remote's own name and URLs, to change them.
+        init(editing remote: RemoteSetup) {
+            let start = RemoteEdit(remote)
+            self.init(name: start.name, url: start.url, pushURL: start.pushURL)
+            editing = remote
+        }
 
         var remote: NewRemote {
-            NewRemote(
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                url: url.trimmingCharacters(in: .whitespacesAndNewlines),
-                pushURL: pushURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
+            NewRemote(name: trimmed(name), url: trimmed(url), pushURL: trimmed(pushURL))
+        }
+
+        /// The changes to the remote being changed, or nil for a new one.
+        var edit: RemoteEdit? {
+            editing.map { RemoteEdit($0, name: trimmed(name), url: trimmed(url), pushURL: trimmed(pushURL)) }
+        }
+
+        private func trimmed(_ text: String) -> String {
+            text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -470,7 +490,8 @@ final class BranchModel {
     var pendingIntegration: PendingIntegration?
     /// A deletion that's waiting for someone to agree to it.
     var pendingDeletion: PendingDeletion?
-    /// What's been typed into the dialog for adding a remote, while it's open.
+    /// What's been typed into the dialog for adding or changing a remote, while
+    /// it's open.
     var remoteDraft: RemoteDraft?
     /// The remote being asked about removing.
     var remoteRemoval: RemoteRemoval?
@@ -1298,7 +1319,7 @@ final class BranchModel {
         }
     }
 
-    // MARK: Adding and removing remotes
+    // MARK: Adding, changing and removing remotes
 
     /// Adds a remote and fetches from it, which shows its branches and says at once
     /// whether the URL works. The remote stays if it doesn't, and the dialog says so.
@@ -1324,6 +1345,48 @@ final class BranchModel {
     func addDraftedRemote(among remotes: [String]) {
         guard let remote = remoteDraft?.remote, remote.canBeAdded(among: remotes), !isBusy else { return }
         add(remote)
+    }
+
+    /// Opens the dialog for changing a remote, with its name and URLs as git
+    /// has them.
+    func startEditing(remote name: String) async {
+        do {
+            remoteDraft = RemoteDraft(editing: try await session.setup(ofRemote: name, in: worktree))
+        } catch {
+            failure = Failure(title: "Can't change \(name)", error: error, changedNothing: true)
+        }
+    }
+
+    /// Changes a remote's name and URLs, then fetches from it when it's to
+    /// fetch from somewhere else, which says at once whether that URL works.
+    /// What changed stays if it doesn't, and the dialog says so.
+    func save(_ edit: RemoteEdit) {
+        remoteDraft = nil
+        let name = edit.name
+        let done = edit.urlCommands.isEmpty ? "Renamed \(edit.remote.name) to \(name)" : "Changed \(name)"
+        // One command changes nothing when it fails. After a rename, the next
+        // can fail with the new name in place.
+        run(edit.changesURL ? .fetching : nil, failure: "Can't change \(edit.remote.name)", changesNothing: edit.commands.count == 1) { [weak self, session, worktree] in
+            try await session.edit(edit, in: worktree)
+            self?.remotesChanged()
+            guard edit.changesURL else { return done }
+            do {
+                try await session.fetch(from: name, in: worktree)
+            } catch {
+                self?.failure = Failure(title: "Changed \(name), but can't fetch from it", error: error)
+                return nil
+            }
+            self?.remotesChanged()
+            return done
+        }
+    }
+
+    /// Saves what's in the dialog for changing a remote, as it is now.
+    ///
+    /// - Parameter remotes: The names of the remotes there are.
+    func saveDraftedEdit(among remotes: [String]) {
+        guard let edit = remoteDraft?.edit, edit.canBeSaved(among: remotes), !isBusy else { return }
+        save(edit)
     }
 
     /// Removes the remote that was asked about.
