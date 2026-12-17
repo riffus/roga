@@ -264,7 +264,7 @@ extension BranchModel {
             total = integration.incomingCount
             let coming = total == 1 ? "1 commit" : "\(total.formatted()) commits"
             sentences.append("Merge \(coming) from \(code: other) into \(code: here).")
-            sentences.append(integration.ownCount > 0
+            sentences.append(integration.way == .merge
                 ? "Git creates a merge commit."
                 : "\(code: here) fast-forwards to \(code: other).")
         case .rebase:

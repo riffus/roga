@@ -318,19 +318,20 @@ enum HistoryMenu {
         return rows
     }
 
-    /// Fast-forward when that's all it takes, nothing when `HEAD` has it all, and
-    /// otherwise the two ways of combining them. Until the relation has been read,
-    /// the dialogs say what's what.
+    /// Fast-forward or a merge commit when `HEAD` has nothing of its own, nothing
+    /// when `HEAD` has it all, and otherwise the two ways of combining them
+    /// (decision 196). Until the relation has been read, the dialogs say what's what.
     private static func bringingInBranch(_ name: String, _ head: RefMenu.Title, _ situation: Situation, _ actions: Actions) -> [RefMenu.Entry] {
         let isEnabled = situation.canChange
+        let merge = RefMenu.Entry.command("Merge \(branch: name) into \(head)…", isEnabled: isEnabled) { actions.integrate(.merge) }
         if let relation = situation.relation {
             if relation.ahead == 0 { return [] }
             if relation.behind == 0 {
-                return [.command("Fast-forward \(head) to \(branch: name)", isEnabled: isEnabled) { actions.integrate(.fastForward) }]
+                return [.command("Fast-forward \(head) to \(branch: name)", isEnabled: isEnabled) { actions.integrate(.fastForward) }, merge]
             }
         }
         return [
-            .command("Merge \(branch: name) into \(head)…", isEnabled: isEnabled) { actions.integrate(.merge) },
+            merge,
             .command("Rebase \(head) onto \(branch: name)…", isEnabled: isEnabled) { actions.integrate(.rebase) },
         ]
     }

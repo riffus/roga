@@ -5,8 +5,9 @@ import GitRunner
 /// or rebasing (decision 65), and what's worth knowing before that.
 public struct BranchIntegration: Sendable, Hashable {
     public enum Way: Sendable, Hashable {
-        /// `git merge --no-edit --ff`. `--ff` is there because someone who chose to
-        /// merge wants that even if `merge.ff` says `only`.
+        /// `git merge --no-edit --no-ff`, which makes a merge commit even where a
+        /// fast-forward would do, since that's offered on its own (decision 196).
+        /// It also goes past `merge.ff` set to `only`.
         case merge
         /// `git merge --ff-only`, for a branch with nothing of its own to keep.
         case fastForward
@@ -69,7 +70,7 @@ public struct BranchIntegration: Sendable, Hashable {
     /// What it runs, by its arguments after `git`.
     public var arguments: [String] {
         switch way {
-        case .merge: ["merge", "--no-edit", "--ff", typedName]
+        case .merge: ["merge", "--no-edit", "--no-ff", typedName]
         case .fastForward: ["merge", "--ff-only", typedName]
         case .rebase: ["rebase", typedName]
         }
