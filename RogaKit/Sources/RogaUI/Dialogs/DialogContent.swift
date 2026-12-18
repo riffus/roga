@@ -182,10 +182,10 @@ struct DialogButton {
     /// isn't what it usually shows. It needs as many lines, because a sheet can't
     /// change size.
     var terminal: [TerminalLine]? = nil
-    /// The agent an agent's button runs, whose icon is after the title
-    /// (decision 192).
+    /// The agent an agent's button runs, whose icon is in front of the title
+    /// (decision 197).
     var agent: NamedAgent? = nil
-    /// For an agent's button, the job whose agent popover its icon opens, for
+    /// For an agent's button, the job whose agent popover its chevron opens, for
     /// choosing which agent runs (decision 91).
     var agentChoice: AgentChoice? = nil
     /// The title with the agent's name, for VoiceOver, when the icon says it.
@@ -193,7 +193,7 @@ struct DialogButton {
     var action: () -> Void
 
     var words: AgentWords {
-        AgentWords(icons: [], words: title, spoken: spoken ?? title)
+        AgentWords(icon: kind == .agent ? agent?.icon : nil, words: title, spoken: spoken ?? title)
     }
 
     /// A button that has `agent` do a job.

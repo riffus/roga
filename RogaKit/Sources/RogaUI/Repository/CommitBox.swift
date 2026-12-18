@@ -16,6 +16,10 @@ import SwiftUI
 /// line over it is its only edge. There it fills the fifth of the panel it's
 /// given, and grows past that as it fills.
 ///
+/// Over the files it's a field of its own, a rounded box with an edge inside
+/// the pane, so that it asks to be typed in (decision 197). While the cursor is
+/// in it, the edge turns the brand's orange, with a pale ring of it outside.
+///
 /// Whatever's running shows where it was started, with Stop in that button's
 /// place. While an agent writes (decision 41), Describe turns into Stop and the
 /// box waits with gray bars in place of its text, and while hooks or signing take
@@ -35,6 +39,8 @@ struct CommitBox: View {
     @State private var isChoosingAgent = false
     /// How wide the row of buttons is, which decides how much their words say.
     @State private var rowWidth = 0.0
+    /// Whether the cursor is in the text, in the window that has the keyboard.
+    @State private var isFocused = false
     /// The agents, which every window has, though a view that's tested on its
     /// own may not.
     @Environment(AgentProvider.self) private var agents: AgentProvider?
@@ -53,10 +59,13 @@ struct CommitBox: View {
     /// How tall the row of buttons under the text is.
     private static let rowHeight = Double(BoxRow.height)
     /// How far the text is from the panel's sides, which lines it up with the
-    /// names of the files above it.
-    private static let textInset = 14.0
+    /// names of the files above it, or from the field's edge over the files.
+    private var textInset: Double { isOverFiles ? 13 : 14 }
     /// How far a warning's or a failure's fill is from the box's sides.
     private static let topInset = 8.0
+    /// The room between the field and the pane's sides, over the files.
+    static let fieldMargin = 10.0
+    static let fieldCornerRadius = 12.0
 
     private var generator: MessageGenerator { composer.generator }
 
@@ -76,31 +85,25 @@ struct CommitBox: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // A fix for a conflict isn't described: it goes into the change
-            // where the conflict starts (decision 145).
-            if composer.isJJWorkspace, let fix = composer.jjFix() {
-                JJFixBox(fix: fix, canRun: composer.jjEdits?.canRun == true, squash: composer.squashFix, cancel: composer.cancelResolving)
+        Group {
+            if isOverFiles {
+                field
             } else {
-                top
-                editor
-                row
-            }
-        }
-        .background(Palette.surface)
-        .overlay(alignment: .top) {
-            // At the top of the pane, what's over it has a line of its own.
-            if !isOverFiles {
-                Rectangle()
-                    .fill(Palette.separator)
-                    .frame(height: 1)
-            }
-        }
-        // The light goes along the box's edge while an agent writes in it
-        // (decision 68), which is the line over it.
-        .overlay {
-            if generator.isWriting {
-                AgentOutline(shape: .topLine, showsLine: false, isWorking: true)
+                content
+                    .background(Palette.surface)
+                    // What's over it has a line of its own.
+                    .overlay(alignment: .top) {
+                        Rectangle()
+                            .fill(Palette.separator)
+                            .frame(height: 1)
+                    }
+                    // The light goes along the box's edge while an agent writes
+                    // in it (decision 68), which is the line over it.
+                    .overlay {
+                        if generator.isWriting {
+                            AgentOutline(shape: .topLine, showsLine: false, isWorking: true)
+                        }
+                    }
             }
         }
         .onAppear {
@@ -116,6 +119,53 @@ struct CommitBox: View {
             if isHidden { isChoosingAgent = false }
         }
     }
+
+    @ViewBuilder private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // A fix for a conflict isn't described: it goes into the change
+            // where the conflict starts (decision 145).
+            if composer.isJJWorkspace, let fix = composer.jjFix() {
+                JJFixBox(fix: fix, canRun: composer.jjEdits?.canRun == true, squash: composer.squashFix, cancel: composer.cancelResolving)
+            } else {
+                top
+                editor
+                row
+            }
+        }
+    }
+
+    /// The box over the files, inside an edge that's orange while the cursor
+    /// is in it or an agent writes there. The light goes around it while the
+    /// agent writes (decision 68).
+    private var field: some View {
+        let shape = RoundedRectangle(cornerRadius: Self.fieldCornerRadius, style: .continuous)
+        let isWriting = generator.isWriting
+        let isLit = isFocused || isWriting
+        return content
+            .background(Palette.surface, in: shape)
+            .overlay {
+                shape.strokeBorder(isLit ? Palette.fieldFocus : Palette.fieldEdge, lineWidth: 1)
+            }
+            .background {
+                // Outside the edge, in the room between it and the pane's sides.
+                if isFocused, !isWriting {
+                    RoundedRectangle(cornerRadius: Self.fieldCornerRadius + Self.glowWidth, style: .continuous)
+                        .strokeBorder(Palette.fieldGlow, lineWidth: Self.glowWidth)
+                        .padding(-Self.glowWidth)
+                }
+            }
+            .overlay {
+                if isWriting {
+                    AgentOutline(shape: .outline(cornerRadius: Self.fieldCornerRadius), showsLine: false, isWorking: true)
+                }
+            }
+            .animation(reducesMotion ? nil : .easeOut(duration: 0.15), value: isLit)
+            .padding(Self.fieldMargin)
+            .background(Palette.surface)
+    }
+
+    /// How wide the pale ring outside the field's edge is.
+    private static let glowWidth = 3.0
 
     // MARK: The top of the box
 
@@ -149,7 +199,7 @@ struct CommitBox: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Self.textInset - Self.topInset)
+                        .padding(.horizontal, textInset - Self.topInset)
                 }
                 if let identityProblem, let repository, let list {
                     CommitBoxIdentityWarning(problem: identityProblem, repository: repository, list: list)
@@ -172,7 +222,7 @@ struct CommitBox: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Self.textInset - Self.topInset)
+                        .padding(.horizontal, textInset - Self.topInset)
                 default:
                     EmptyView()
                 }
@@ -201,6 +251,7 @@ struct CommitBox: View {
                 textHeight: $textHeight,
                 leave: leave,
                 isCovered: isWriting,
+                isFocused: $isFocused,
                 label: RepositoryWords(isJJ: composer.isJJWorkspace).messageTitle,
                 replacedTextMotion: reducesMotion ? nil : ChangesSplit.motion
             )
@@ -230,8 +281,8 @@ struct CommitBox: View {
         // As tall as the text needs, or more when the panel gives the box more
         // room than that (`ChangesSplit`).
         .frame(minHeight: least, idealHeight: least, maxHeight: .infinity)
-        .padding(.horizontal, Self.textInset)
-        .padding(.top, hasTop ? 8 : 12)
+        .padding(.horizontal, textInset)
+        .padding(.top, hasTop ? 8 : isOverFiles ? 11 : 12)
         .padding(.bottom, 4)
     }
 
@@ -267,8 +318,8 @@ struct CommitBox: View {
         }
         .buttonStyle(BoxToolStyle())
         .font(.system(size: BoxRow.fontSize))
-        .padding(.leading, Self.rowLeading)
-        .padding(.trailing, Self.rowTrailing)
+        .padding(.leading, rowLeading)
+        .padding(.trailing, rowTrailing)
         // As wide as the box, whatever its buttons would like, so that the
         // width measured is the room there is, and too much never widens it.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -349,12 +400,12 @@ struct CommitBox: View {
     /// How far the row's first button and its last are from the box's sides.
     /// The first one's words, which start inside its fill, line up with the
     /// message over them.
-    private static let rowLeading = textInset - Double(BoxRow.padding)
-    private static let rowTrailing = 7.0
+    private var rowLeading: Double { textInset - Double(BoxRow.padding) }
+    private var rowTrailing: Double { isOverFiles ? 6 : 7 }
 
     /// The widest way of saying the row that fits.
     private func rowFit(_ count: ChangeCount?) -> BoxRowFit {
-        BoxRowFit.widest(in: rowWidth - Self.rowLeading - Self.rowTrailing) { fit in
+        BoxRowFit.widest(in: rowWidth - rowLeading - rowTrailing) { fit in
             // The words about hooks are cut short rather than measured.
             if composer.isSlow { return [] }
             var widths: [CGFloat] = []
@@ -818,17 +869,56 @@ private struct CommitFailure: View {
 }
 
 /// A text view that can be asked for the keyboard before it's in a window, as
-/// when the box shows because someone is about to write in it.
+/// when the box shows because someone is about to write in it. It says when
+/// the cursor comes and goes, which is while it has the keyboard in the window
+/// that has it, as AppKit's focus ring is.
 final class MessageTextView: NSTextView {
     private var takesKeyboardInWindow = false
+    /// Called with whether the cursor is in it, each time that changes.
+    var focusChanged: ((Bool) -> Void)?
+    private var isFocused = false
+    private var keyObservers: [NSObjectProtocol] = []
 
     func takeKeyboard() {
         takesKeyboardInWindow = window?.makeFirstResponder(self) == nil
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        for observer in keyObservers { NotificationCenter.default.removeObserver(observer) }
+        keyObservers = []
+        guard let newWindow else { return }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            keyObservers.append(NotificationCenter.default.addObserver(forName: name, object: newWindow, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateFocus() }
+            })
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if takesKeyboardInWindow, window != nil { takeKeyboard() }
+        updateFocus()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let becomes = super.becomeFirstResponder()
+        // The window makes it first responder after this returns.
+        DispatchQueue.main.async { [weak self] in self?.updateFocus() }
+        return becomes
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigns = super.resignFirstResponder()
+        DispatchQueue.main.async { [weak self] in self?.updateFocus() }
+        return resigns
+    }
+
+    func updateFocus() {
+        let isFocused = window.map { $0.isKeyWindow && $0.firstResponder === self } ?? false
+        guard isFocused != self.isFocused else { return }
+        self.isFocused = isFocused
+        focusChanged?(isFocused)
     }
 }
 
@@ -845,6 +935,8 @@ struct MessageEditor: NSViewRepresentable {
     /// has the text from before, since AppKit doesn't skip a view for being
     /// see-through.
     var isCovered = false
+    /// Whether the cursor is in it, for a box that shows where it is.
+    var isFocused: Binding<Bool>? = nil
     /// What VoiceOver calls it: Commit Message, or Description in a jj workspace.
     var label = "Commit Message"
     /// How the height changes for text that comes from elsewhere, such as the
@@ -903,6 +995,9 @@ struct MessageEditor: NSViewRepresentable {
         scrollView.borderType = .noBorder
         scrollView.documentView = textView
         coordinator.textView = textView
+        textView.focusChanged = { [weak coordinator] isFocused in
+            coordinator?.parent.isFocused?.wrappedValue = isFocused
+        }
         textView.string = text
         coordinator.styleText()
         return scrollView

@@ -51,10 +51,7 @@ struct LiveRowLabel: View {
     private func line(_ row: LiveRowWords, _ agent: AgentLine, leads: Bool, now: Date, showsTime: Bool) -> some View {
         HStack(spacing: 7) {
             if !leads {
-                // The separators' gray would hardly show on a selected row.
-                Rectangle()
-                    .fill(Color.primary.opacity(0.18))
-                    .frame(width: 1, height: 14)
+                WordsLine()
                     .padding(.trailing, Self.lineGap - 7)
             }
             if let mark = row.mark {
@@ -112,4 +109,17 @@ extension EnvironmentValues {
     /// What right-clicking a worktree's row in history does with the worktree,
     /// by its folder, which the window knows (decision 176).
     @Entry var worktreeRowMenu: (String) -> [RefMenu.Entry] = { _ in [] }
+}
+
+/// The thin line between two things a row says, as between how much is
+/// uncommitted and what an agent is doing in history's row, or between the
+/// count of files and how many are staged over them. It's the text's color,
+/// faint, since the separators' gray would hardly show on a selected row.
+struct WordsLine: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.18))
+            .frame(width: 1, height: 14)
+            .accessibilityHidden(true)
+    }
 }

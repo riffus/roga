@@ -27,6 +27,17 @@ struct CommitBoxRowTests {
 
     // MARK: The count
 
+    /// The row over the files says how many are staged after the lines, only
+    /// once some are, and all staged rather than the number again (decision 197).
+    @Test func saysHowManyAreStaged() {
+        let count = ChangeCount(files: 4, added: 38, removed: 5)
+        #expect(count.stagedWords(0) == nil)
+        #expect(count.stagedWords(1) == "1 staged")
+        #expect(count.stagedWords(2) == "2 staged")
+        #expect(count.stagedWords(4) == "all staged")
+        #expect(ChangeCount(files: 1204, added: 0, removed: 0).stagedWords(1100) == "1,100 staged")
+    }
+
     @Test func countsEachFileOnceAndTheLinesOfAll() throws {
         func file(_ path: String, _ added: Int, _ removed: Int) -> DiffFile {
             DiffFile(status: .modified, path: path, oldMode: 0o100644, newMode: 0o100644, lines: .init(added: added, removed: removed))
@@ -101,13 +112,14 @@ struct CommitBoxRowTests {
             }
         }
         // With history as wide as it gets by itself, 500 points, every button
-        // but Commit says all it can, or nearly.
+        // but Commit says all it can, or nearly: New commit says New, since
+        // Describe has the agent's icon and a chevron (decision 197).
         let usual = BoxRowFit.widest(in: 500 - 24 - 13, leading: { fit in
             [ChangeCountMenu.width(ChangeCount(files: 3, added: 31, removed: 6), fit: fit)] + leading(fit).dropFirst()
         }, trailing: { fit in
             [GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: fit.isGenerateShort), CommitButton.width(title: fit.isCommitShort ? "Commit" : "Commit 2 Files", hasMenu: true)]
         })
-        #expect(!usual.isKindShort && !usual.isGenerateShort && !usual.isCountShort)
+        #expect(!usual.isKindIcon && !usual.isGenerateShort && !usual.isCountShort)
     }
 
     // MARK: Widths
