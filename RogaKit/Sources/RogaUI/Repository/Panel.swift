@@ -7,6 +7,11 @@ import ThemeUI
 /// The colors of panels. Surfaces are plain, sections are separated by thin
 /// lines, and selection is a soft gray rather than the accent color
 /// (docs/main-window.md).
+///
+/// A color that depends on the appearance is worked out in a `@Sendable`
+/// closure, here and in the other view modules. On macOS 15, SwiftUI asks for
+/// colors on its drawing thread during some animations, and a closure that
+/// belongs to the main actor stops the app there.
 enum Palette {
     static let surface = gray(light: 1.0, dark: 0.135)
     static let separator = gray(light: 0.885, dark: 0.225)
@@ -40,7 +45,7 @@ enum Palette {
     /// Words and icons on top of `ink`.
     static let onInk = gray(light: 1.0, dark: 0.086)
     /// The brand's orange, for what a click would run right now.
-    static let action = Color(nsColor: NSColor(name: nil) { appearance in
+    static let action = Color(nsColor: NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 240 / 255, green: 129 / 255, blue: 63 / 255, alpha: 1)
             : NSColor(srgbRed: 201 / 255, green: 68 / 255, blue: 2 / 255, alpha: 1)
@@ -100,7 +105,7 @@ enum Palette {
 
     /// `action` at a strength for each appearance.
     static func action(light: CGFloat, dark: CGFloat) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: NSColor(name: nil) { @Sendable appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 ? NSColor(srgbRed: 240 / 255, green: 129 / 255, blue: 63 / 255, alpha: dark)
                 : NSColor(srgbRed: 201 / 255, green: 68 / 255, blue: 2 / 255, alpha: light)
@@ -108,7 +113,7 @@ enum Palette {
     }
 
     static func gray(light: CGFloat, dark: CGFloat) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: NSColor(name: nil) { @Sendable appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return NSColor(white: isDark ? dark : light, alpha: 1)
         })
@@ -117,7 +122,7 @@ enum Palette {
     /// Black at one opacity in the light theme and white at another in the
     /// dark, so that it darkens or lightens whatever is behind it.
     static func shade(light: CGFloat, dark: CGFloat) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: NSColor(name: nil) { @Sendable appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 ? NSColor(white: 1, alpha: dark)
                 : NSColor(white: 0, alpha: light)

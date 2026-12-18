@@ -49,11 +49,11 @@ nonisolated enum DiffStyle {
     static let changedWordCornerRadius: CGFloat = 3
 
     /// Behind a row that says how many unmodified lines there are.
-    static let gapBackground = NSColor(name: nil) { appearance in
+    static let gapBackground = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.035) : NSColor(white: 0, alpha: 0.025)
     }
     /// Behind the empty rows of one side, where only the other has lines.
-    static let fillerBackground = NSColor(name: nil) { appearance in
+    static let fillerBackground = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.05) : NSColor(white: 0, alpha: 0.035)
     }
 

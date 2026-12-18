@@ -443,7 +443,7 @@ private enum Colors {
     }
 
     private static func adaptive(dark: NSColor, light: NSColor) -> NSColor {
-        NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
+        NSColor(name: nil) { @Sendable appearance in appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
     }
 }
 

@@ -56,7 +56,7 @@ nonisolated enum ConflictColors {
     static let action = color(light: 0xC94402, dark: 0xF0813F)
 
     private static func color(light: Int, dark: Int) -> NSColor {
-        NSColor(name: nil) { appearance in
+        NSColor(name: nil) { @Sendable appearance in
             let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
             return NSColor(
                 srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1
