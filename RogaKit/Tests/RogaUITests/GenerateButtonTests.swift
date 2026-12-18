@@ -48,15 +48,16 @@ struct GenerateButtonTests {
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready) == "Describe the changes with Claude Code (⌥\u{2009}⌘\u{2009}L)")
     }
 
-    /// The agent's icon beside the word says which agent a click runs, in place
-    /// of its name (decision 161), and a custom agent, which has no icon, is
-    /// named.
-    @Test func theWordsLeaveTheAgentToItsIcon() {
+    /// The agent's icon in front of the word says which agent a click runs, in
+    /// place of its name (decisions 161 and 197), and a custom agent, which has
+    /// no icon, is named. Short of room it's the word alone.
+    @Test func theIconInFrontSaysWhichAgent() {
         func words(_ agent: NamedAgent, rewrites: Bool = false, isCompact: Bool = false, all: Bool = false, describes: Bool = false) -> AgentWords {
             GenerateButton<EmptyView>.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: all, describes: describes)
         }
-        #expect(words(.claude) == AgentWords(icons: [], words: "Describe", spoken: "Describe with Claude"))
-        #expect(words(.codex, rewrites: true) == AgentWords(icons: [], words: "Rewrite", spoken: "Rewrite with Codex"))
+        #expect(words(.claude) == AgentWords(icons: [.claude], words: "Describe", spoken: "Describe with Claude"))
+        #expect(words(.codex, rewrites: true) == AgentWords(icons: [.codex], words: "Rewrite", spoken: "Rewrite with Codex"))
+        #expect(words(.codex, rewrites: true, isCompact: true) == AgentWords(icons: [], words: "Rewrite", spoken: "Rewrite with Codex"))
         let ollama = NamedAgent(id: .custom(UUID()), name: "Ollama", shortName: "Ollama")
         #expect(words(ollama).words == "Describe with Ollama")
         #expect(words(ollama, rewrites: true).words == "Rewrite")
@@ -64,7 +65,7 @@ struct GenerateButtonTests {
         #expect(words(ollama, describes: true).words == "Describe with Ollama")
         // With nothing staged, it says it's every change, as Commit does beside
         // it (decision 192). Short of room, only Commit does.
-        #expect(words(.claude, all: true) == AgentWords(icons: [], words: "Describe All", spoken: "Describe All with Claude"))
+        #expect(words(.claude, all: true) == AgentWords(icons: [.claude], words: "Describe All", spoken: "Describe All with Claude"))
         #expect(words(ollama, all: true).words == "Describe All with Ollama")
         #expect(words(.claude, isCompact: true, all: true) == AgentWords(icons: [], words: "Describe", spoken: "Describe All with Claude"))
         #expect(words(.claude, rewrites: true, all: true).words == "Rewrite")

@@ -5,16 +5,15 @@ import SwiftUI
 /// The Describe button beside Commit in the row inside the message box
 /// (decisions 41, 98, 186 and 192). It says Describe while the box is empty, or
 /// Describe All while nothing is staged and Commit would take every change, and
-/// Rewrite once the box has words for the agent to start from. After the word
-/// comes the agent's icon, where another button has a chevron. It says which
-/// agent a click on the word runs, and a click on it opens the agent popover, as
-/// a card over the button, for choosing the agent, its model and its effort.
+/// Rewrite once the box has words for the agent to start from. The agent's icon
+/// in front of the words says which agent a click runs. It's cut in two by a
+/// thin line, as Commit is, and the chevron after the line opens the agent
+/// popover, as a card over the button, for choosing the agent, its model and
+/// its effort (decision 197).
 ///
-/// It's as flat as the rest of the row until the pointer arrives
-/// (decision 180). The agent's icon is what marks it as an agent's command at
-/// rest, and the orange line that marks every such command (decision 68)
-/// comes with the pointer, along with the gray and the thin line that cuts it
-/// in two.
+/// It has a gray edge at rest, as a button does, and the orange line that
+/// marks an agent's command (decision 68) takes its place for the pointer and
+/// while the popover is open.
 struct GenerateButton<Choices: View>: View {
     /// The agent a click runs.
     let agent: NamedAgent
@@ -63,20 +62,25 @@ struct GenerateButton<Choices: View>: View {
 
     private var isEnabled: Bool { readiness == .ready }
 
-    /// Whether its edges show, which they do for the pointer and while the
-    /// popover it opens is there.
+    /// Whether the orange line shows, which it does for the pointer and while
+    /// the popover it opens is there.
     private var isRaised: Bool { isEnabled && (isHovering || isChoosing) }
+    @State private var isHoveringWords = false
 
     var body: some View {
         let title = Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes)
+        let shape = RoundedRectangle(cornerRadius: BoxRow.cornerRadius, style: .continuous)
         HStack(spacing: 0) {
             Button(action: generate) {
-                Text(title.words)
+                title.text
                     .lineLimit(1)
-                    .padding(.horizontal, BoxRow.wordPadding)
+                    .padding(.leading, title.icons.isEmpty ? BoxRow.wordPadding : BoxRow.iconPadding)
+                    .padding(.trailing, BoxRow.wordPadding)
                     .frame(maxHeight: .infinity)
+                    .background(isHoveringWords && isEnabled ? Palette.buttonHover : .clear)
                     .contentShape(Rectangle())
             }
+            .onHover { isHoveringWords = $0 }
             // The tooltip goes outside what's disabled, since it's what says
             // why the button can't be pressed.
             .disabled(!isEnabled)
@@ -84,17 +88,19 @@ struct GenerateButton<Choices: View>: View {
             .accessibilityLabel(title.spoken)
             if !isCompact {
                 Rectangle()
-                    .fill(isRaised ? SettingsColors.line : .clear)
+                    .fill(Palette.fieldEdge)
                     .frame(width: 1)
-                AgentMarkButton(agent: agent, isEnabled: isEnabled, isChoosing: $isChoosing)
+                AgentChoiceButton(isEnabled: isEnabled, isChoosing: $isChoosing)
             }
         }
         .buttonStyle(BoxToolStyle())
         .font(.system(size: BoxRow.fontSize))
         .foregroundStyle(isEnabled ? Color.primary : DialogColors.note)
         .frame(height: BoxRow.toolHeight)
-        .background(isRaised ? DialogColors.card : .clear)
-        .clipShape(RoundedRectangle(cornerRadius: BoxRow.cornerRadius, style: .continuous))
+        .clipShape(shape)
+        .overlay {
+            if !isRaised { shape.strokeBorder(Palette.fieldEdge, lineWidth: 1) }
+        }
         .overlay {
             AgentOutline(shape: .outline(cornerRadius: BoxRow.cornerRadius), showsLine: isRaised, isEnabled: isEnabled, isHovering: isHovering, isLit: isChoosing)
         }
@@ -103,7 +109,7 @@ struct GenerateButton<Choices: View>: View {
         // A card, as the branch row's popovers are (decision 139), over the
         // whole button and lined up with it, since the message box is near
         // the window's bottom. A press on either half while it's open is the
-        // button's: the icon closes it, and Describe runs what was picked.
+        // button's: the chevron closes it, and Describe runs what was picked.
         .cardPopover(isPresented: $isChoosing, placement: .above) {
             choices()
         }
@@ -114,24 +120,31 @@ extension GenerateButton {
     /// What the main button says: Rewrite once the box has words, and otherwise
     /// Describe, or Describe All when that's every change. In a jj workspace it
     /// says Describe, whatever's in the box, since the agent's words go on the
-    /// change rather than in the box (decision 157). The icon after it says which
+    /// change rather than in the box (decision 157). The icon in front says which
     /// agent a click runs (decision 161). A custom agent has no icon, so Describe
     /// names it instead until the row is short of room, and Rewrite stays a word.
-    /// Short of room, it doesn't say All either, which Commit beside it does.
+    /// Short of room, it's only the word, without All, which Commit beside it
+    /// says, or the icon.
     static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describesAll: Bool = false, describes: Bool = false) -> AgentWords {
-        if rewrites, !describes { return AgentWords(icons: [], words: "Rewrite", spoken: "Rewrite with \(agent.shortName)") }
-        var title = AgentWords(button: describesAll && !describes ? "Describe All" : "Describe", running: agent)
-        if isCompact { title.words = "Describe" }
+        var title = rewrites && !describes
+            ? AgentWords(icon: agent.icon, words: "Rewrite", spoken: "Rewrite with \(agent.shortName)")
+            : AgentWords(button: describesAll && !describes ? "Describe All" : "Describe", running: agent)
+        if isCompact {
+            title.icons = []
+            title.words = rewrites && !describes ? "Rewrite" : "Describe"
+        }
         return title
     }
 
-    /// How wide the button is with those words: the words, and unless they're
-    /// alone, the thin line and the agent's icon or the chevron, with the room
+    /// How wide the button is with those words: the icon and the words, and
+    /// unless they're alone, the thin line and the chevron, with the room
     /// around them.
     static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describesAll: Bool = false, describes: Bool = false) -> CGFloat {
-        let words = 2 * BoxRow.wordPadding + BoxRow.width(title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes).words)
+        let title = title(agent: agent, rewrites: rewrites, isCompact: isCompact, describesAll: describesAll, describes: describes)
+        let words = title.width(size: BoxRow.fontSize, weight: .regular) + BoxRow.wordPadding
+            + (title.icons.isEmpty ? BoxRow.wordPadding : BoxRow.iconPadding)
         if isCompact { return words }
-        return words + 1 + 2 * BoxRow.markPadding + (agent.icon == nil ? BoxRow.chevronSize : BoxRow.iconSize)
+        return words + 1 + 2 * BoxRow.markPadding + BoxRow.chevronSize
     }
 
     /// What the main button's tooltip says: why it can't run when there's
