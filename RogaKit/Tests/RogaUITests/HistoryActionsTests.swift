@@ -111,7 +111,7 @@ struct HistoryActionsTests {
         #expect(dialog.title == "Merge origin/feature into main?")
         #expect(dialog.message?.plain == "Merge 1 commit from origin/feature into main. Git creates a merge commit.")
         #expect(dialog.cards == [[.commit(hash: "b07dd8d5", subject: "Add notes")]])
-        #expect(dialog.terminal == [.command(["merge", "--no-edit", "--ff", "origin/feature"])])
+        #expect(dialog.terminal == [.command(["merge", "--no-edit", "--no-ff", "origin/feature"])])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .primary])
 
         work.branch.confirmIntegration()
@@ -197,6 +197,21 @@ struct HistoryActionsTests {
         #expect(work.branch.pendingIntegration == nil)
         #expect(try await head(work) == addNotes)
         #expect(work.branch.finished == "Fast-forwarded to origin/feature")
+    }
+
+    @Test func aMergeWhereAFastForwardWouldDoStillMakesAMergeCommit() async throws {
+        let work = try await worktree()
+        try await git("reset", "--quiet", "--hard", addTheApp.hex, in: work.path)
+        await changedBehindItsBack(work)
+        work.branch.askToIntegrate(.merge, ref: originFeature)
+        await settled(work)
+        let dialog = try message(work)
+        #expect(dialog.message?.plain == "Merge 1 commit from origin/feature into main. Git creates a merge commit.")
+        work.branch.confirmIntegration()
+        await settled(work)
+        let parents = try await git("log", "-1", "--format=%P", in: work.path).split(separator: " ").map(String.init)
+        #expect(parents == [addTheApp.hex, addNotes.hex])
+        #expect(work.branch.finished == "Merged origin/feature")
     }
 
     @Test func aBranchThatIsntCheckedOutFastForwardsToItsUpstream() async throws {

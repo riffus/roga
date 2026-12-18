@@ -1498,7 +1498,7 @@ struct BranchModelTests {
         #expect(model.branch.pendingDeletion == nil)
         #expect(model.branch.action == nil)
         #expect(!model.branch.isBusy)
-        #expect(model.branch.finished == "Deleted other")
+        #expect(model.branch.finished == "Deleted")
         #expect(try await !exists("refs/heads/other", in: clones.work))
 
         // History loads again, without the branch's badge.
@@ -1521,7 +1521,7 @@ struct BranchModelTests {
         model.branch.confirmDeletion()
         await model.branch.running?.value
         #expect(model.branch.pendingDeletion == nil)
-        #expect(model.branch.finished == "Deleted other")
+        #expect(model.branch.finished == "Deleted")
         #expect(try await !exists("refs/heads/other", in: clones.work))
     }
 
@@ -1562,7 +1562,7 @@ struct BranchModelTests {
 
         model.branch.confirmBranchChoice()
         await model.branch.running?.value
-        #expect(model.branch.finished == "Deleted feature")
+        #expect(model.branch.finished == "Deleted")
         #expect(try await !exists("refs/heads/feature", in: clones.work))
         #expect(try await exists("refs/heads/feature", in: clones.remote))
     }
@@ -1602,7 +1602,7 @@ struct BranchModelTests {
         try flip(1, model)
         model.branch.confirmBranchChoice()
         await model.branch.running?.value
-        #expect(model.branch.finished == "Deleted origin/feature")
+        #expect(model.branch.finished == "Deleted")
         #expect(try await exists("refs/heads/feature", in: clones.work))
         #expect(try await !exists("refs/heads/feature", in: clones.remote))
     }
@@ -1880,7 +1880,7 @@ struct BranchModelTests {
 
         model.branch.confirmDeletion()
         await model.branch.running?.value
-        #expect(model.branch.finished == "Deleted alone")
+        #expect(model.branch.finished == "Deleted")
         #expect(try await !exists("refs/heads/alone", in: clones.work))
     }
 
@@ -2028,7 +2028,7 @@ struct BranchModelTests {
         #expect(model.branch.action == .deletingFromRemote)
         await model.branch.running?.value
         #expect(model.branch.action == nil)
-        #expect(model.branch.finished == "Deleted origin/feature")
+        #expect(model.branch.finished == "Deleted")
         #expect(try await !exists("refs/heads/feature", in: clones.remote))
     }
 

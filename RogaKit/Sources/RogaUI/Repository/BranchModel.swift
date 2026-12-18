@@ -1546,7 +1546,7 @@ final class BranchModel {
                     return nil
                 }
             }
-            return deletions.count == 1 ? "Deleted \(Self.shortened(first.shortName))" : "Deleted \(deletions.count.formatted()) branches"
+            return deletions.count == 1 ? "Deleted" : "Deleted \(deletions.count.formatted()) branches"
         }
     }
 
@@ -1570,7 +1570,7 @@ final class BranchModel {
         if case .remote = deletion.place { action = .deletingFromRemote }
         run(action, failure: "Can't delete \(deletion.shortName)", changesNothing: true) { [session, worktree] in
             try await session.delete(deletion, in: worktree)
-            return "Deleted \(Self.shortened(deletion.shortName))"
+            return "Deleted"
         }
     }
 
