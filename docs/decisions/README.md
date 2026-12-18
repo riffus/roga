@@ -203,3 +203,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [193](0193-a-selected-row-with-nothing-in-it-gives-way-to-its-commit.md) | A selected row with nothing in it gives way to its commit | Accepted |
 | [194](0194-start-every-file-folded.md) | Start every file folded | Accepted |
 | [195](0195-edit-a-remote-and-say-where-each-one-is.md) | Edit a remote, and say where each one is | Accepted |
+| [197](0197-show-tooltips-roga-draws-in-its-ink.md) | Show tooltips that Roga draws, in its ink | Accepted |

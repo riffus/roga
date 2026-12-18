@@ -4,6 +4,7 @@ import IconUI
 import MenuUI
 import RepositoryEngine
 import SwiftUI
+import TooltipUI
 
 /// The branch after the repository's name in the title row, or at the start of
 /// the branch's row in a narrow window (decision 189): its name, with the branch's icon before
@@ -86,7 +87,7 @@ struct BranchControl: View {
             .buttonStyle(.plain)
             .fixedSize(horizontal: false, vertical: true)
             .opensOnPress(showsRefs)
-            .help(help(now: context.date))
+            .tooltip(help(now: context.date))
             .accessibilityLabel(jj.map(\.spokenName) ?? "Branch \(worktree.title)")
             .accessibilityValue(jj.map { $0.words ?? "" } ?? line)
             .accessibilityHint(jj == nil ? "Lists branches, worktrees, tags and stashes" : "Lists bookmarks, workspaces and tags")
@@ -378,7 +379,7 @@ struct CheckoutPopover: View {
             Button("Back", icon: .chevronLeft) { back() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.icon(size: 28))
-                .help("Back")
+                .tooltip("Back")
             VStack(alignment: .leading, spacing: 2) {
                 if let jj {
                     // The working copy's change, as `jj log` names it, rather
@@ -415,7 +416,7 @@ struct CheckoutPopover: View {
                         .font(.system(size: 13))
                 }
                 .buttonStyle(.icon(size: 24))
-                .help(label)
+                .tooltip(label)
                 .accessibilityLabel(copied == .name ? "Copied" : label)
             }
         }
@@ -579,7 +580,7 @@ private struct FetchButton: View {
             }
             .buttonStyle(.icon(size: BranchBar.buttonSize))
             .disabled(branch.fetchRemote == nil)
-            .help(branch.fetchHelp(now: context.date))
+            .tooltip(branch.fetchHelp(now: context.date))
             .accessibilityLabel("Fetch")
             .accessibilityValue(branch.isFetching ? "Fetching" : "")
         }
@@ -602,7 +603,7 @@ struct OperationLogButton: View {
             Icon.operationLog.image
         }
         .buttonStyle(.icon(size: BranchBar.buttonSize))
-        .help(Self.help)
+        .tooltip(Self.help)
         .accessibilityLabel("Operation Log")
     }
 }
@@ -628,7 +629,7 @@ private struct NewBranchButton: View {
         }
         .buttonStyle(IconButtonStyle(size: BranchBar.buttonSize, isOn: isOpenHere.wrappedValue))
         .opensOnPress(isOpenHere, open: branch.startNewBranch)
-        .help(help)
+        .tooltip(help)
         .accessibilityLabel("New Branch")
         .modifier(NewRefPopovers(branch: branch, worktree: worktree, showWorktree: showWorktree))
     }
@@ -1134,7 +1135,7 @@ struct BranchWords: View {
                     .fontWeight(.medium)
                     .foregroundStyle(Palette.action)
                     .padding(.trailing, 4)
-                    .help(undo.help)
+                    .tooltip(undo.help)
             }
         }
         .font(.system(size: 13))
@@ -1212,7 +1213,7 @@ struct BranchCounts: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .help(branch.pullHelp)
+        .tooltip(branch.pullHelp)
         .accessibilityLabel("Pull \(status.behind.formatted())")
         .onHover { branch.preview($0 ? .pull : nil) }
     }
@@ -1227,7 +1228,7 @@ struct BranchCounts: View {
         .buttonStyle(.plain)
         .fixedSize()
         .disabled(branch.isBusy)
-        .help(pull.help)
+        .tooltip(pull.help)
         .accessibilityLabel("Rebase onto \(pull.name)")
         .accessibilityValue(pull.count == 1 ? "1 change" : "\(pull.count.formatted()) changes")
         .onHover { branch.preview($0 ? .pull : nil) }
@@ -1254,7 +1255,7 @@ struct BranchCounts: View {
             }
         }
         .fixedSize()
-        .help(branch.pushHelp)
+        .tooltip(branch.pushHelp)
         .accessibilityLabel("Push \(status.ahead.formatted())")
         .onHover { branch.preview($0 ? .push : nil) }
     }
@@ -1298,7 +1299,7 @@ struct BranchCounts: View {
         }
         .fixedSize()
         .disabled(branch.isBusy)
-        .help(help)
+        .tooltip(help)
         .accessibilityLabel(pushes.isEmpty ? "New bookmark and push" : "Push \(pushes[0].push.bookmark)")
         .cardPopover(isPresented: Binding {
             branch.newBookmark != nil
@@ -1324,7 +1325,7 @@ struct BranchCounts: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .help(branch.pushHelp)
+        .tooltip(branch.pushHelp)
         .accessibilityLabel("Push for the First Time")
     }
 }
@@ -1423,7 +1424,7 @@ private struct UnfinishedWorkControl: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(unfinished.help)
+        .tooltip(unfinished.help)
         .accessibilityLabel(unfinished.title)
     }
 }
