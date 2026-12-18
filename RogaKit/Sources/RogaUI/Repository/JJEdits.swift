@@ -277,7 +277,7 @@ extension JJEdits.Words {
         return Self(
             action: remotes.isEmpty ? .deletingBookmark : .deletingFromRemote,
             failure: "Can't delete \(bookmark)",
-            done: "Deleted \(bookmark)",
+            done: "Deleted",
             confirm: "Delete",
             question: (title: "Delete \(bookmark)?", message: message),
             undo: remotes.isEmpty ? Undo(help: "Restore \(bookmark)", done: "Restored \(bookmark)", failure: "Can't restore \(bookmark)") : nil
@@ -292,7 +292,7 @@ extension JJEdits.Words {
             failure: "Can't create \(bookmark)",
             done: "Created \(bookmark) on \(change)",
             confirm: "Create",
-            undo: Undo(help: "Delete \(bookmark)", done: "Deleted \(bookmark)", failure: "Can't delete \(bookmark)")
+            undo: Undo(help: "Delete \(bookmark)", done: "Deleted", failure: "Can't delete \(bookmark)")
         )
     }
 

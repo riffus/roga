@@ -151,12 +151,13 @@ struct HistoryMenuTests {
         ])
     }
 
-    @Test func aBranchAheadOfHeadOffersAFastForwardInstead() {
+    @Test func aBranchAheadOfHeadOffersAFastForwardOrAMerge() throws {
         var situation = situation
         situation.relation = RefRelation(ahead: 2, behind: 0)
         let rows = titles(entries(target(ref: feature), situation))
-        #expect(rows.contains("Fast-forward main to feature"))
-        #expect(!rows.contains { $0.hasPrefix("Merge") || $0.hasPrefix("Rebase") })
+        let fastForward = try #require(rows.firstIndex(of: "Fast-forward main to feature"))
+        #expect(rows.dropFirst(fastForward + 1).first == "Merge feature into main…")
+        #expect(!rows.contains { $0.hasPrefix("Rebase") })
     }
 
     @Test func aBranchHeadAlreadyHasHasNothingToBringIn() {

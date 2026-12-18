@@ -33,10 +33,11 @@ struct AgentWordsTests {
         #expect(words.spoken == "Describe with Ollama")
     }
 
-    /// On a button the agent's icon has a part of its own after the words
-    /// (decision 192), so they leave it out, and name an agent that has none.
-    @Test func aButtonsWordsLeaveTheIconOut() {
-        #expect(AgentWords(button: "Resolve", running: .claude) == AgentWords(icons: [], words: "Resolve", spoken: "Resolve with Claude"))
+    /// On a button the agent's icon is in front of the words, and the part
+    /// after the thin line is a chevron (decision 197). An agent that has no
+    /// icon is named in the words.
+    @Test func aButtonsWordsFollowTheIcon() {
+        #expect(AgentWords(button: "Resolve", running: .claude) == AgentWords(icons: [.claude], words: "Resolve", spoken: "Resolve with Claude"))
         #expect(AgentWords(button: "Fix", running: ollama) == AgentWords(icons: [], words: "Fix with Ollama", spoken: "Fix with Ollama"))
         #expect(DiffPanel.resolveTitle(.codex).spoken == "Resolve with Codex")
     }

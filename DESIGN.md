@@ -369,7 +369,7 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 - **Raised control** (black at 8%, 1-point blur, 1 point down): The selected segment in a segmented control.
 - **Knob** (black at 25%, 1-point blur, 1 point down; the slider's knob is black at 30% with a 1.5-point blur): Switch and slider knobs.
 - **Card popover** (black at 30%, 12-point blur, 6 points down, with black at 12%, 1-point blur, 1 point down along the edge; 70% and 40% in dark): The refs card, the agent's popover, New Branch, New Worktree, Add Repositories, the identity popover with its keys and New Key, a program's copies, and the agent popover that Generate, Resolve and Fix open, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
-- **Tooltip** (black at 20%, 3-point blur, 1.5 points down): Roga's tooltips, which it draws in borderless windows of their own (decision 197).
+- **Tooltip** (black at 20%, 3-point blur, 1.5 points down): Roga's tooltips, which it draws in borderless windows of their own (decision 198).
 - **System float**: The other popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
 
 ### Named Rules
@@ -453,7 +453,7 @@ Every dialog follows one shape (decision 29). It's 520 points wide, with a 15-po
 
 ### Tooltips
 
-Roga draws its own tooltips (decision 197), in the ink of a dialog's main button so that they stand out from the grays: near-black with white words in light mode, near-white with near-black words in dark mode. Its words are regular 12-point, with a shortcut after the title at 60% of the words' color and lines under the title at 78%. Words wrap at 280 points. A tooltip has a 7-point radius and 5 points of padding above, 6 below and 8 at the sides.
+Roga draws its own tooltips (decision 198), in the ink of a dialog's main button so that they stand out from the grays: near-black with white words in light mode, near-white with near-black words in dark mode. Its words are regular 12-point, with a shortcut after the title at 60% of the words' color and lines under the title at 78%. Words wrap at 280 points. A tooltip has a 7-point radius and 5 points of padding above, 6 below and 8 at the sides.
 
 A tooltip goes 6 points under its view, lined up with the view's leading edge, so that it covers none of the view. A view can ask for it over it or beside it, and centered rather than lined up, and without room it goes on the opposite side. It shows after the pointer rests for 0.4 seconds, fading in over 0.12, and at once while another one shows or within half a second of one going, with no fade. It goes at once, and a press, a key or a scroll keeps it away until the pointer leaves. Under Reduce Motion it never fades.
 

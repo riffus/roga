@@ -160,7 +160,7 @@ roga/
 │   │   │   └── ThemeColors.swift       what a theme colors, and Monokai's and Xcode's values
 │   │   ├── MenuUI/                     AppKit
 │   │   │   └── RefMenu.swift           the menu for right-clicking a ref or a sidebar row, with rows of its own
-│   │   ├── TooltipUI/                  AppKit and SwiftUI, decision 197
+│   │   ├── TooltipUI/                  AppKit and SwiftUI, decision 198
 │   │   │   ├── Tooltip.swift           what a tooltip says, and the side of its view it goes on
 │   │   │   ├── TooltipController.swift when a tooltip shows and goes, one at a time
 │   │   │   ├── TooltipPanel.swift      the window it shows in
@@ -257,7 +257,7 @@ These rules keep the layers apart:
 - `AgentHooks` uses only what ships with macOS and Swift (Foundation, Darwin, Dispatch and Synchronization) and no other module, because the helper links it and runs on every tool call an agent makes.
 - `HistoryUI` and `DiffUI` don't know about sessions. They take plain data and closures, so the benchmark tool can drive them with real data and no app around them.
 - Sparkle is linked only into the app target.
-- A part of the window that has moved to Roga's tooltips uses `tooltip(_:edge:alignment:)` or `TooltipArea` from `TooltipUI`, never `help` or `toolTip` (decision 197). `TooltipUI` depends on nothing else, so that every view module can use it.
+- A part of the window that has moved to Roga's tooltips uses `tooltip(_:edge:alignment:)` or `TooltipArea` from `TooltipUI`, never `help` or `toolTip` (decision 198). `TooltipUI` depends on nothing else, so that every view module can use it.
 - Icons come from `IconUI`, never from SF Symbols, and a test checks that (decision 24). A control with only an icon names itself with `accessibilityLabel`, because an icon says nothing to VoiceOver.
 
 <a id="windows-and-tabs"></a>

@@ -1,4 +1,4 @@
-# 197. Show tooltips that Roga draws, in its ink
+# 198. Show tooltips that Roga draws, in its ink
 
 Accepted on 2026-12-17.
 

@@ -89,7 +89,7 @@ let package = Package(
             swiftSettings: settings
         ),
         // Roga's own tooltips, which show sooner than the system's and in
-        // Roga's ink (decision 197). Every view module can use them.
+        // Roga's ink (decision 198). Every view module can use them.
         .target(
             name: "TooltipUI",
             swiftSettings: viewSettings

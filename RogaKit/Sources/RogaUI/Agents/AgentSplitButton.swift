@@ -1,12 +1,12 @@
 import IconUI
 import SwiftUI
 
-/// A button that has the default agent do a job, cut in two by a thin line.
-/// After the line is the agent's icon, which opens the agent popover under the
-/// button, as a card, for choosing the agent, its model and its effort
-/// (decisions 91, 139 and 192). Resolve in the diff's header, and Fix and Try
-/// Again in a dialog use it. Describe in the message box looks the same, and
-/// they all open the same popover.
+/// A button that has the default agent do a job, with the agent's icon in
+/// front of its words, cut in two by a thin line. After the line is a chevron,
+/// which opens the agent popover under the button, as a card, for choosing the
+/// agent, its model and its effort (decisions 91, 139, 192 and 197). Resolve in
+/// the diff's header, and Fix and Try Again in a dialog use it. Describe in the
+/// message box looks the same, and they all open the same popover.
 ///
 /// It has the orange line around it that marks an agent's command
 /// (decision 68), which lights while the card is open.
@@ -44,7 +44,8 @@ struct AgentSplitButton: View {
             } label: {
                 title.text
                     // A dialog's other buttons have 12 points.
-                    .padding(.horizontal, look == .dialog ? 12 : BoxRow.wordPadding)
+                    .padding(.leading, (look == .dialog ? 12 : BoxRow.wordPadding) - (title.icons.isEmpty ? 0 : 2))
+                    .padding(.trailing, look == .dialog ? 12 : BoxRow.wordPadding)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -53,7 +54,7 @@ struct AgentSplitButton: View {
             Rectangle()
                 .fill(SettingsColors.line)
                 .frame(width: 1)
-            AgentMarkButton(agent: agent, isEnabled: isEnabled, isChoosing: $isChoosing)
+            AgentChoiceButton(isEnabled: isEnabled, isChoosing: $isChoosing)
         }
         .buttonStyle(AgentSplitPartStyle())
         .font(look == .dialog ? .system(size: 13, weight: .medium) : .system(size: 12))
@@ -73,7 +74,7 @@ struct AgentSplitButton: View {
         .fixedSize()
         // A card under the whole button, as Describe's is over it (decision
         // 139), on a dialog's sheet too. A press on either half while it's
-        // open is the button's: the icon closes it, and the other half
+        // open is the button's: the chevron closes it, and the other half
         // runs what was picked.
         .cardPopover(isPresented: $isChoosing) {
             if let agents {
@@ -101,11 +102,10 @@ struct AgentSplitButton: View {
     }
 }
 
-/// What's after the thin line in a button that runs an agent: the agent's
-/// icon, which says who a click on the words asks, and opens the choice of
-/// another (decision 192).
-struct AgentMarkButton: View {
-    let agent: NamedAgent
+/// What's after the thin line in a button that runs an agent: a chevron, as
+/// Commit has, which opens the choice of another agent (decision 197). The
+/// agent's icon in front of the words says who a click on them asks.
+struct AgentChoiceButton: View {
     var isEnabled = true
     @Binding var isChoosing: Bool
     @State private var isHovering = false
@@ -115,22 +115,11 @@ struct AgentMarkButton: View {
         Button {
             isChoosing.toggle()
         } label: {
-            Group {
-                if let icon = agent.icon {
-                    BoxRow.icon(icon)
-                        .foregroundStyle(isLit ? Color.primary : DialogColors.note)
-                        .accessibilityHidden(true)
-                } else {
-                    // A custom agent has no icon, and the words name it.
-                    BoxRow.chevron
-                }
-            }
-            .padding(.horizontal, BoxRow.markPadding)
-            .frame(maxHeight: .infinity)
-            // Darker than the rest of the button, since nothing else says
-            // that a click here does something of its own.
-            .background(isLit ? Palette.buttonHover : .clear)
-            .contentShape(Rectangle())
+            BoxRow.chevron
+                .padding(.horizontal, BoxRow.markPadding)
+                .frame(maxHeight: .infinity)
+                .background(isLit ? Palette.buttonHover : .clear)
+                .contentShape(Rectangle())
         }
         .opensOnPress($isChoosing)
         .disabled(!isEnabled)
