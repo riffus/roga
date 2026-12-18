@@ -63,7 +63,7 @@ final class TextShimmerView: NSView {
     private static let widestBand: CGFloat = 96
 
     /// The brand's orange, as `Palette.action` has it.
-    static let color = NSColor(name: nil) { appearance in
+    static let color = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 240 / 255, green: 129 / 255, blue: 63 / 255, alpha: 1)
             : NSColor(srgbRed: 201 / 255, green: 68 / 255, blue: 2 / 255, alpha: 1)

@@ -242,7 +242,7 @@ enum CardPopoverMetrics {
     /// Black at one opacity in the light theme and another in the dark, for a
     /// shadow, which darkens in both.
     private static func black(light: CGFloat, dark: CGFloat) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: NSColor(name: nil) { @Sendable appearance in
             NSColor(white: 0, alpha: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light)
         })
     }

@@ -394,15 +394,15 @@ final class BlameGutter: NSView {
         return nil
     }
 
-    private static let gutterFill = NSColor(name: nil) { appearance in
+    private static let gutterFill = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1, alpha: 0.03) : NSColor(white: 0, alpha: 0.025)
     }
-    private static let hover = NSColor(name: nil) { appearance in
+    private static let hover = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1, alpha: 0.075) : NSColor(white: 0, alpha: 0.075)
     }
-    private static let selection = NSColor(name: nil) { appearance in
+    private static let selection = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1, alpha: 0.11) : NSColor(white: 0, alpha: 0.11)
     }
@@ -411,7 +411,7 @@ final class BlameGutter: NSView {
         let light: [CGFloat] = [0.6, 0.45, 0.32, 0.22, 0.14, 0.08]
         let dark: [CGFloat] = [0.66, 0.48, 0.34, 0.23, 0.15, 0.09]
         return (0..<BlameBlock.ages).map { age in
-            NSColor(name: nil) { appearance in
+            NSColor(name: nil) { @Sendable appearance in
                 appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                     ? NSColor(white: 1, alpha: dark[age]) : NSColor(white: 0, alpha: light[age])
             }

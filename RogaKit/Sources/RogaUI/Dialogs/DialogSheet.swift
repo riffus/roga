@@ -29,7 +29,7 @@ enum DialogColors {
             )
         }
         let (light, dark) = (color(light), color(dark))
-        return Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
+        return Color(nsColor: NSColor(name: nil) { @Sendable appearance in appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
     }
 }
 

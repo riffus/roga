@@ -30,7 +30,7 @@ enum SettingsColors {
     /// Under the page that's showing.
     static let selectedPage = Palette.gray(light: 0.898, dark: 0.227)
     /// Under a page while the pointer is over it, lighter than the selected one.
-    static let hover = Color(nsColor: NSColor(name: nil) { appearance in
+    static let hover = Color(nsColor: NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(white: 1, alpha: 0.07)
             : NSColor(white: 0, alpha: 0.05)

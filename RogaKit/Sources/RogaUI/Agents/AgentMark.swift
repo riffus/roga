@@ -128,7 +128,7 @@ enum AgentColors {
     /// orange would fade into the white around it.
     static let light = DialogColors.appearanceColor(light: 0xE8590C, dark: 0xFFB27D)
     /// The soft glow around the front of the light.
-    static let glow = Color(nsColor: NSColor(name: nil) { appearance in
+    static let glow = Color(nsColor: NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 1, green: 160 / 255, blue: 100 / 255, alpha: 0.6)
             : NSColor(srgbRed: 232 / 255, green: 89 / 255, blue: 12 / 255, alpha: 0.45)

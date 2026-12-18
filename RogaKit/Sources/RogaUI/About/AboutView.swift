@@ -505,7 +505,7 @@ enum AboutColors {
     static let caption = Color(nsColor: .srgb(0xF3D3B8))
 
     private static func color(light: Int, dark: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
+        Color(nsColor: NSColor(name: nil) { @Sendable appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .srgb(dark) : .srgb(light)
         })
     }

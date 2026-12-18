@@ -8,7 +8,7 @@ import ThemeUI
 final class CommitRowView: NSTableRowView {
     static let identifier = NSUserInterfaceItemIdentifier("CommitRowView")
 
-    static let selectionColor = NSColor(name: nil) { appearance in
+    static let selectionColor = NSColor(name: nil) { @Sendable appearance in
         let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return NSColor(white: isDark ? 0.245 : 0.91, alpha: 1)
     }
@@ -186,7 +186,7 @@ final class CommitCellView: NSView {
 
     /// The tint on a commit that a count in the title row would move, which is
     /// the brand's orange.
-    private static let previewColor = NSColor(name: nil) { appearance in
+    private static let previewColor = NSColor(name: nil) { @Sendable appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 240 / 255, green: 129 / 255, blue: 63 / 255, alpha: 0.16)
             : NSColor(srgbRed: 201 / 255, green: 68 / 255, blue: 2 / 255, alpha: 0.1)
