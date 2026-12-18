@@ -19,6 +19,8 @@ enum BoxRow {
     /// buttons that a thin line cuts in two, and on either side of the mark
     /// after that line.
     static let wordPadding: CGFloat = 11
+    /// The room before an agent's icon, at the start of its button.
+    static let iconPadding: CGFloat = 9
     static let markPadding: CGFloat = 7
     /// Between the words, the icon and the chevron in one button.
     static let gap: CGFloat = 6
@@ -180,6 +182,13 @@ struct ChangeCount: Equatable {
 
     var filesWords: String {
         files == 1 ? "1 file" : "\(files.formatted()) files"
+    }
+
+    /// How many of the files are staged, as the row over the files says it
+    /// after the lines (decision 197), or nil while none are.
+    func stagedWords(_ staged: Int) -> String? {
+        guard staged > 0 else { return nil }
+        return staged >= files ? "all staged" : "\(staged.formatted()) staged"
     }
 
     /// Whether any lines changed, which they don't in a file that's only been

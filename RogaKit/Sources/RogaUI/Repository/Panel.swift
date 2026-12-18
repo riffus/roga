@@ -51,6 +51,13 @@ enum Palette {
     /// The fill of a file's check while the pointer is over it, a pale version of
     /// the orange that a click puts there (decision 191).
     static let actionHover = action(light: 0.14, dark: 0.24)
+    /// The edge of the message box over the files, which draws it as a field
+    /// to type in (decision 197). It's the gray of a dialog's lines.
+    static let fieldEdge = gray(light: 0.839, dark: 0.29)
+    /// That edge while the cursor is in the box: the orange of what comes next.
+    static let fieldFocus = action(light: 0.62, dark: 0.7)
+    /// The pale ring of it outside the edge, 3 points wide.
+    static let fieldGlow = action(light: 0.13, dark: 0.17)
 
     // The color theme's colors (decision 71). Each reads the theme as a view's
     // body asks for it, so the view draws again when the theme changes.

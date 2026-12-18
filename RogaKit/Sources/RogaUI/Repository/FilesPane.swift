@@ -281,6 +281,9 @@ private struct FilesBar: View {
     /// How wide the row is when Commit says how many files it's for beside the
     /// message.
     private static let roomForCommitsWords: CGFloat = 560
+    /// How wide the row is when the count says how many lines changed, which
+    /// goes before how many files are staged (decision 197).
+    private static let roomForLines: CGFloat = 440
 
     private var files: StackedFiles { model.stackedFiles }
     private var find: SelectedFile { model.selectedFile }
@@ -297,7 +300,7 @@ private struct FilesBar: View {
             if find.isFindShown {
                 findField
             } else {
-                FilesButton(files: files, list: model.fileList)
+                FilesButton(files: files, list: model.fileList, showsLines: width >= Self.roomForLines)
                     .layoutPriority(1)
                 if holdsMessage {
                     Rectangle()
@@ -420,10 +423,14 @@ private struct FilesBar: View {
 
 /// How many files there are, which opens the list of them. It's a view of its
 /// own so that the rest of the row changing, such as the message arriving in it,
-/// doesn't build the list again while it's open or as it opens.
+/// doesn't build the list again while it's open or as it opens. After the lines
+/// it says how many of the files are staged, in the orange of their checks and
+/// Commit (decision 197).
 private struct FilesButton: View {
     let files: StackedFiles
     let list: FileListModel
+    /// Whether it says how many lines changed, which a narrow row leaves out.
+    var showsLines = true
 
     /// The list shows for as long as its filter does, which Filter Files in the
     /// menu bar shows too.
@@ -433,10 +440,11 @@ private struct FilesButton: View {
 
     var body: some View {
         let count = count
+        let staged = count.stagedWords(staged)
         Button {
             isShown.wrappedValue.toggle()
         } label: {
-            FilesButtonLabel(count: count, isOpen: list.isFilterShown)
+            FilesButtonLabel(count: count, staged: staged, showsLines: showsLines, isOpen: list.isFilterShown)
         }
         .buttonStyle(.plain)
         .opensOnPress(isShown)
@@ -445,7 +453,7 @@ private struct FilesButton: View {
         }
         .help("Go to a File (\(RepositoryCommands.filterFilesShortcut.symbols))")
         .accessibilityLabel("Changed Files")
-        .accessibilityValue(count.spoken)
+        .accessibilityValue([count.spoken, staged].compactMap(\.self).joined(separator: ", "))
         // A window that was narrow can have had its filter open.
         .onAppear { if list.isFilterShown { list.closeFilter() } }
     }
@@ -458,17 +466,35 @@ private struct FilesButton: View {
             removed: lines.reduce(0) { $0 + $1.removed }
         )
     }
+
+    /// How many files have something staged, all of them or part, as git's
+    /// index has them and Commit counts them.
+    private var staged: Int {
+        files.rows.count { !$0.isStagedPart && ($0.check == .on || $0.check == .partly) }
+    }
 }
 
 private struct FilesButtonLabel: View {
     let count: ChangeCount
+    /// How many are staged, if any are.
+    let staged: String?
+    let showsLines: Bool
     let isOpen: Bool
     @State private var isHovering = false
 
     var body: some View {
         HStack(spacing: 6) {
             Text(count.filesWords)
-            if count.hasLines { LineCounts(added: count.added, removed: count.removed) }
+            if count.hasLines, showsLines || staged == nil { LineCounts(added: count.added, removed: count.removed) }
+            if let staged {
+                // With the room around it that history's row has.
+                WordsLine()
+                    .padding(.leading, 1)
+                    .padding(.trailing, 4)
+                Text(staged)
+                    .fontWeight(.medium)
+                    .foregroundStyle(Palette.action)
+            }
             Chevron(pointsDown: true)
         }
         .font(.system(size: 12.5))
