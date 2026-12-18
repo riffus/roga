@@ -88,6 +88,12 @@ let package = Package(
             name: "ThemeUI",
             swiftSettings: settings
         ),
+        // Roga's own tooltips, which show sooner than the system's and in
+        // Roga's ink (decision 198). Every view module can use them.
+        .target(
+            name: "TooltipUI",
+            swiftSettings: viewSettings
+        ),
         .target(
             name: "MenuUI",
             dependencies: ["IconUI"],
@@ -105,7 +111,7 @@ let package = Package(
         ),
         .target(
             name: "RogaUI",
-            dependencies: ["GitCore", "GitRunner", "CommitGraph", "RepositoryEngine", "AgentHooks", "Askpass", "AgentEngine", "HistoryUI", "DiffUI", "IconUI", "MenuUI", "ThemeUI"],
+            dependencies: ["GitCore", "GitRunner", "CommitGraph", "RepositoryEngine", "AgentHooks", "Askpass", "AgentEngine", "HistoryUI", "DiffUI", "IconUI", "MenuUI", "ThemeUI", "TooltipUI"],
             swiftSettings: viewSettings
         ),
         .executableTarget(
@@ -151,6 +157,11 @@ let package = Package(
         .testTarget(
             name: "DiffUITests",
             dependencies: ["DiffUI", "GitCore", "ThemeUI"],
+            swiftSettings: viewSettings
+        ),
+        .testTarget(
+            name: "TooltipUITests",
+            dependencies: ["TooltipUI"],
             swiftSettings: viewSettings
         ),
         .testTarget(

@@ -205,3 +205,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [195](0195-edit-a-remote-and-say-where-each-one-is.md) | Edit a remote, and say where each one is | Accepted |
 | [196](0196-offer-a-merge-commit-beside-a-fast-forward.md) | Offer a merge commit beside a fast-forward | Accepted |
 | [197](0197-outline-the-message-box-give-describe-a-chevron-and-say-whats-staged.md) | Outline the message box, give Describe a chevron, and say what's staged | Accepted |
+| [198](0198-show-tooltips-roga-draws-in-its-ink.md) | Show tooltips that Roga draws, in its ink | Accepted |

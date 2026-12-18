@@ -4,6 +4,7 @@ import GitCore
 import IconUI
 import MenuUI
 import SwiftUI
+import TooltipUI
 
 /// The repository the window shows, at the start of the row along its top: its
 /// name, which opens a menu of its worktrees, the branch on screen in a wide
@@ -186,7 +187,7 @@ private struct RepositoryNameButton: View {
         .titleRowButton(isHovering: isHovering)
         .overlay { RefMenuArea(entries: [], opensOnClick: true, opener: opener, entriesOnOpen: worktrees, contextEntries: repositoryMenu) }
         .onHover { isHovering = $0 }
-        .help(help)
+        .tooltip(help)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Repository \(name)")
         .accessibilityHint("Lists its worktrees")
@@ -228,7 +229,7 @@ private struct AgentCountButton: View {
         // Outside both, so that the gray comes back under a pointer that
         // stays, once there's somewhere to go again.
         .onHover { isHovering = $0 }
-        .help(help)
+        .tooltip(help)
         .accessibilityLabel(count.words)
         .accessibilityValue(help)
     }

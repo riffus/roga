@@ -230,6 +230,15 @@ components:
     backgroundColor: "{colors.dialog-card}"
     rounded: "{rounded.card}"
     padding: "10px 14px"
+  tooltip:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.on-fill}"
+    typography: "{typography.secondary}"
+    rounded: "{rounded.control}"
+    padding: "5px 8px 6px 8px"
+  tooltip-dark:
+    backgroundColor: "{colors.ink-dark}"
+    textColor: "{colors.on-ink-dark}"
   command-block:
     backgroundColor: "{colors.terminal}"
     textColor: "{colors.ink-dark}"
@@ -360,6 +369,7 @@ Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and th
 - **Raised control** (black at 8%, 1-point blur, 1 point down): The selected segment in a segmented control.
 - **Knob** (black at 25%, 1-point blur, 1 point down; the slider's knob is black at 30% with a 1.5-point blur): Switch and slider knobs.
 - **Card popover** (black at 30%, 12-point blur, 6 points down, with black at 12%, 1-point blur, 1 point down along the edge; 70% and 40% in dark): The refs card, the agent's popover, New Branch, New Worktree, Add Repositories, the identity popover with its keys and New Key, a program's copies, and the agent popover that Generate, Resolve and Fix open, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
+- **Tooltip** (black at 20%, 3-point blur, 1.5 points down): Roga's tooltips, which it draws in borderless windows of their own (decision 198).
 - **System float**: The other popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
 
 ### Named Rules
@@ -441,6 +451,14 @@ A hunk's band is two rows tall and heads the lines under it from the view's left
 
 Every dialog follows one shape (decision 29). It's 520 points wide, with a 15-point semibold title and an × button, a sentence saying what will happen, any cards, a row of buttons trailing with 8 points between them, and the exact command along the bottom edge. The command block is full width on the theme's terminal color, dark in both appearances, set in 12-point mono with a `$` prompt, and has a copy button that shows a check for 1.5 seconds.
 
+### Tooltips
+
+Roga draws its own tooltips (decision 198), in the ink of a dialog's main button so that they stand out from the grays: near-black with white words in light mode, near-white with near-black words in dark mode. Its words are regular 12-point, with a shortcut after the title at 60% of the words' color and lines under the title at 78%. Words wrap at 280 points. A tooltip has a 7-point radius and 5 points of padding above, 6 below and 8 at the sides.
+
+A tooltip goes 6 points under its view, lined up with the view's leading edge, so that it covers none of the view. A view can ask for it over it or beside it, and centered rather than lined up, and without room it goes on the opposite side. It shows after the pointer rests for 0.4 seconds, fading in over 0.12, and at once while another one shows or within half a second of one going, with no fade. It goes at once, and a press, a key or a scroll keeps it away until the pointer leaves. Under Reduce Motion it never fades.
+
+Give a view a tooltip with `tooltip(_:edge:alignment:)`, or `TooltipArea` in AppKit, in place of `help` and `toolTip`. Its words are written as they are elsewhere in Roga: they say what the control does, with the shortcut in `Tooltip.shortcut` rather than in parentheses.
+
 ### The House
 
 The house is drawn from the mark's outline and two legs built from joints (decision 21). In the title row it pushes or heaves during a push or a pull and waddles during an undo, an abort or a rebase's next step, and during a fetch it drops through the Fetch button on a thread (decision 57). Its loops last between 0.36 and 2.8 seconds and play at 60 frames a second, or 30 below 28 points. Under Reduce Motion it holds a still pose, and with Animate the House turned off it doesn't appear at all, and words take its place.
@@ -469,8 +487,8 @@ Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevr
 
 - **Don't** use Ember Orange for decoration, for status, or as a lane color, and don't use it on a count whose click Git would refuse.
 - **Don't** use the system accent color for selection. It's for keyboard focus and the history row whose menu is open.
-- **Don't** put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, the refs pill and raised controls such as knobs, segments and the selected tab float.
+- **Don't** put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, tooltips, the refs pill and raised controls such as knobs, segments and the selected tab float.
 - **Don't** mark an agent's work with sparkles, a purple and pink gradient, or a glowing border that moves at rest. An agent's command gets the still orange line and its own words (decision 68).
 - **Don't** use web views, or glass buttons in the window's chrome. Icon buttons are plain icons that get a gray square under the pointer.
 - **Don't** use Logo Orange (`#D54802`) for interface controls. It belongs to the mark, the app icon and the house.
-- **Don't** hard-code a color in a view. Add it to `Palette`, `DialogColors`, `SettingsColors` or `AgentColors`, or to the theme if it means something in Git.
+- **Don't** hard-code a color in a view. Add it to `Palette`, `DialogColors`, `SettingsColors`, `AgentColors` or `TooltipColors`, or to the theme if it means something in Git.
