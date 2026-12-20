@@ -1,6 +1,6 @@
 # 42. Run each line down to its parent, in its lane's color
 
-Accepted on 2026-11-06. Partly supersedes [decision 27](0027-give-the-graph-and-branches-monokais-colors.md): the graph keeps Monokai's colors, but each lane has one rather than each column. It also settles a question that [ARCHITECTURE.md](../../ARCHITECTURE.md) kept open, whether the lanes' colors should follow branches rather than columns.
+Accepted on 2026-11-06. Partly superseded by [decision 199](0199-color-the-graphs-lines-by-branch.md), which gives a line its branch's color rather than its column's, and the default branch a color of its own. How lines run, and that each keeps its color when it moves over, still holds. Partly supersedes [decision 27](0027-give-the-graph-and-branches-monokais-colors.md): the graph keeps Monokai's colors, but each lane has one rather than each column. It also settles a question that [ARCHITECTURE.md](../../ARCHITECTURE.md) kept open, whether the lanes' colors should follow branches rather than columns.
 
 ## Context
 

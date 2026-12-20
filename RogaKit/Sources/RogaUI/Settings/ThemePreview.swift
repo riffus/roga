@@ -160,7 +160,13 @@ enum ThemeSample {
         let tips = try commits.filter { !$0.badges.isEmpty }.compactMap { graph.position(of: try id($0.id)) }
         var order = try HistoryOrder(graph: graph, tips: tips, sort: .topological)
         let ordered = try order.next(Int.max)
-        var lanes = LaneLayout(graph: graph)
+        var branches = LaneLayout.Branches()
+        for (position, commit) in byPosition {
+            guard let ref = commit.badges.first(where: { $0.kind != .tag })?.refName else { continue }
+            let name = Ref.nameOnItsRemote(ref) ?? Ref.shortName(ref)
+            if name == "main" { branches.main.append(position) } else { branches.names[position] = name }
+        }
+        var lanes = LaneLayout(graph: graph, branches: branches)
         try lanes.append(ordered, isComplete: true)
         return ordered.prefix(shownRows).enumerated().compactMap { row, position in
             guard let commit = byPosition[position] else { return nil }

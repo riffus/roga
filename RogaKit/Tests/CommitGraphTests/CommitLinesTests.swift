@@ -55,7 +55,7 @@ struct CommitLinesTests {
             // The line into the branch's own commit comes from a missing one.
             [Line(top: .column(0), bottom: .commit)],
             [],
-        ].map { $0.map { Line(top: $0.top, bottom: $0.bottom, color: 0, isFaded: true) } })
+        ].map { $0.map { Line(top: $0.top, bottom: $0.bottom, color: LaneLayout.color(ofColumn: 0), isFaded: true) } })
     }
 
     /// The branch has 1 and its upstream has 2 and 3, all on 0, so the

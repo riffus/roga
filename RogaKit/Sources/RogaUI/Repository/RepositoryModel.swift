@@ -2578,20 +2578,29 @@ extension RepositoryModel {
     /// history.
     private func fileLanes(atRow row: Int) -> LaneLayout.Row {
         func isUnpushed(_ row: Int) -> Bool { history?.unpushed.contains(fileRows[row]) == true }
+        let color = fileLineColor
         var lines: [LaneLayout.Line] = []
         if row > 0 || showsWorkingTreeRow {
-            lines.append(LaneLayout.Line(top: .column(0), bottom: .commit, isDashed: row == 0 || isUnpushed(row - 1)))
+            lines.append(LaneLayout.Line(top: .column(0), bottom: .commit, color: color, isDashed: row == 0 || isUnpushed(row - 1)))
         }
         if row < fileRows.count - 1 {
-            lines.append(LaneLayout.Line(top: .commit, bottom: .column(0), isDashed: isUnpushed(row)))
+            lines.append(LaneLayout.Line(top: .commit, bottom: .column(0), color: color, isDashed: isUnpushed(row)))
         }
-        return LaneLayout.Row(column: 0, lines: lines)
+        return LaneLayout.Row(column: 0, color: color, lines: lines)
+    }
+
+    /// The color of the line in a file's history, which is the line's that
+    /// `HEAD` is on in the repository's, since the versions are the ones `HEAD`
+    /// leads to (decision 199).
+    private var fileLineColor: Int {
+        history.flatMap { history in history.head.flatMap(history.lanes.color(of:)) } ?? LaneLayout.mainColor
     }
 
     /// The row for uncommitted changes in a file's history, which leads down to
     /// its newest version.
     var fileWorkingTreeLanes: LaneLayout.Row {
-        LaneLayout.Row(column: 0, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0), isDashed: true)])
+        let color = fileLineColor
+        return LaneLayout.Row(column: 0, color: color, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0), color: color, isDashed: true)])
     }
 
     /// Shows the selected version of the file in its blame, while that's
