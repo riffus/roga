@@ -414,6 +414,10 @@ private struct AboutAcknowledgements: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            Text("The GitHub, GitLab and Bitbucket marks belong to their owners.")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .frame(width: 260, alignment: .leading)
@@ -457,6 +461,8 @@ nonisolated enum AboutLinks {
     static let acknowledgements = [
         Acknowledgement(name: "Sparkle", use: "Updates", license: "MIT License", address: URL(string: "https://sparkle-project.org")!),
         Acknowledgement(name: "Lucide", use: "Icons", license: "ISC License", address: URL(string: "https://lucide.dev")!),
+        Acknowledgement(name: "Octicons", use: "GitHub's mark", license: "MIT License", address: URL(string: "https://primer.style/octicons")!),
+        Acknowledgement(name: "Material Design Icons", use: "Bitbucket's mark", license: "Apache License 2.0", address: URL(string: "https://pictogrammers.com/library/mdi/")!),
     ]
 
     /// The version a release was built with, or nil for a development build,

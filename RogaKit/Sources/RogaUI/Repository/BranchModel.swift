@@ -1949,18 +1949,18 @@ final class BranchModel {
         upstreamLinePieces().map { piece in
             switch piece {
             case .words(let words): words
-            case .remote(let name, _): name
+            case .remote(_, let name, _): name
             }
         }.joined()
     }
 
     /// One piece of what follows the branch's name: words, or a remote's
-    /// branch, which the branch row puts a cloud before.
+    /// branch, which the branch row puts the remote's mark before.
     enum LinePiece: Hashable {
         case words(String)
-        /// A remote's branch: what the line calls it, and whether the branch
-        /// tracks it, which fills the cloud.
-        case remote(name: String, isTracked: Bool)
+        /// A remote's branch: which remote it's on, what the line calls it, and
+        /// whether the branch tracks it, which puts the mark in ink.
+        case remote(String, name: String, isTracked: Bool)
     }
 
     /// What follows the branch's name, in pieces, the upstream first and then
@@ -1984,7 +1984,7 @@ final class BranchModel {
             } else {
                 Ref.shortName(fullUpstream)
             }
-            add(ahead: status.ahead, behind: status.behind, .remote(name: name, isTracked: true))
+            add(ahead: status.ahead, behind: status.behind, .remote(status.remote ?? "", name: name, isTracked: true))
         } else if status.upstreamIsGone {
             pieces.append(.words("upstream branch missing"))
         } else if !status.copies.isEmpty {
@@ -1996,7 +1996,7 @@ final class BranchModel {
             (remoteOrder.slot(of: $0.remote) ?? .max, $0.remote) < (remoteOrder.slot(of: $1.remote) ?? .max, $1.remote)
         }
         for copy in copies {
-            add(ahead: copy.ahead, behind: copy.behind, .remote(name: copy.remote, isTracked: false))
+            add(ahead: copy.ahead, behind: copy.behind, .remote(copy.remote, name: copy.remote, isTracked: false))
         }
         for group in groups {
             let isFirst = pieces.isEmpty

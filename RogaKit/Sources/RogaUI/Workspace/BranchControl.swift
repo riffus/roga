@@ -1,5 +1,6 @@
 import AppKit
 import GitCore
+import HistoryUI
 import IconUI
 import MenuUI
 import RepositoryEngine
@@ -148,9 +149,9 @@ struct BranchControl: View {
 
     /// How far the branch is from its upstream, after its name, with the lock
     /// of a locked worktree before it. The first counts come first and stay
-    /// whole, and each remote's branch follows a cloud, filled for the
-    /// upstream, which the branch tracks. Past that, the line gives way
-    /// from its end. Each cloud ends on the words' baseline.
+    /// whole, and each remote's branch follows the remote's mark, in ink for
+    /// the upstream, which the branch tracks, and gray for the others (decision
+    /// 201). Past that, the line gives way from its end.
     @ViewBuilder private func upstream(line: String, pieces: [BranchModel.LinePiece]?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             if worktree.isLocked {
@@ -165,11 +166,13 @@ struct BranchControl: View {
                     case .words(let words):
                         Text(words)
                             .layoutPriority(index == 0 ? 1 : -Double(index))
-                    case .remote(let name, let isTracked):
-                        CloudMark(isFilled: isTracked)
-                            .foregroundStyle(Palette.cloud(isTracked: isTracked))
-                            .frame(width: 12, height: 12)
-                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - $0.height * Cloud.bottomInset }
+                    case .remote(let remote, let name, let isTracked):
+                        let host = branch.remoteOrder.mark(of: remote).host
+                        (host?.icon ?? .remote).image
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Palette.remoteMark(isTracked: isTracked))
+                            .opacity(host == nil ? 0 : 1)
+                            .accessibilityHidden(true)
                             .padding(.trailing, 3)
                         Text(name)
                             .truncationMode(.tail)
@@ -231,7 +234,7 @@ struct BranchControl: View {
     }
 
     /// What follows the name in pieces, while it names a remote's branch, so
-    /// that a cloud can go before each (decision 136).
+    /// that a remote's mark can go before each (decision 136).
     private static func pieces(branch: BranchModel, worktree: Worktree) -> [BranchModel.LinePiece]? {
         guard worktree.branch != nil, worktree.head != nil else { return nil }
         let pieces = branch.upstreamLinePieces()

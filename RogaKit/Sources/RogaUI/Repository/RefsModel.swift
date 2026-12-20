@@ -101,7 +101,7 @@ final class RefsModel {
     private(set) var content = Content.loading
     /// The order the remotes come in, as history has it, from every remote
     /// rather than the ones the filter leaves, so that filtering doesn't change
-    /// the letters after their clouds.
+    /// the letters after their marks.
     private(set) var remoteOrder = RemoteOrder([String]())
     /// The worktree's submodules, from A to Z by path (decision 75). They're
     /// read apart from the refs, because they're the worktree's rather than the
@@ -196,7 +196,7 @@ final class RefsModel {
         guard new != content else { return }
         content = new
         if case .loaded(let details) = new {
-            let order = RemoteOrder(details.remotes.map(\.name))
+            let order = RemoteOrder(details.remotes.map(\.name), hosts: Dictionary(uniqueKeysWithValues: details.remotes.map { ($0.name, $0.host) }))
             if order != remoteOrder { remoteOrder = order }
         }
         sorted = nil

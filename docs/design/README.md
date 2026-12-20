@@ -47,13 +47,14 @@ The house that drops through the Fetch button while a fetch runs ([decision 57](
 
 ## Icons — November 3, 2026
 
-The app's icons start as SVGs in [`icons/`](icons/). They're drawn with strokes on a 24-by-24 grid. `icons/lucide/` holds unchanged copies from [Lucide](https://lucide.dev), and each file's first line says which release it came from. `icons/roga/` holds our own, drawn to match. `Scripts/generate-icons.swift` turns all of them into custom symbols and names them in code ([decision 24](../decisions/0024-icons-as-custom-symbols-from-lucide.md)).
+The app's icons start as SVGs in [`icons/`](icons/). They're drawn with strokes on a 24-by-24 grid. `icons/lucide/` holds unchanged copies from [Lucide](https://lucide.dev), and each file's first line says which release it came from. `icons/roga/` holds our own, drawn to match. `icons/hosts/` holds the marks of the sites a remote can be on, such as GitHub's, which are filled rather than stroked and belong to those sites ([decision 201](../decisions/0201-show-a-remote-as-its-hosts-mark.md)). `Scripts/generate-icons.swift` turns all of them into custom symbols and names them in code ([decision 24](../decisions/0024-icons-as-custom-symbols-from-lucide.md)).
 
 To add an icon:
 
 1. Copy its SVG into `icons/lucide/`, from lucide.dev or from `icons/` in the `lucide-static` npm package, or draw one on the same grid in `icons/roga/`. In that package, `tags.json` is the way to search, as for `git` or `version control`. Use a name from its `icon-nodes.json`, because other files in `icons/` are aliases of those, which Lucide can rename or remove.
 2. Run `Scripts/generate-icons.swift`. It stops with a message if a file has something it doesn't know how to draw.
-3. If the icon stands for something in Roga, name it in `RogaKit/Sources/IconUI/Icon.swift`, so that the thing looks the same everywhere.
+3. If the icon came from anywhere but Lucide, add its license beside `LICENSE-lucide.txt` in `RogaKit/Sources/IconUI/`, and its source to the list in `AboutView.swift`.
+4. If the icon stands for something in Roga, name it in `RogaKit/Sources/IconUI/Icon.swift`, so that the thing looks the same everywhere.
 
 Lucide's `git-pull-request` icons mean a pull request on a hosting site. `git pull` is `arrow-down-to-dot`, which `Icon.swift` calls `Icon.pull`.
 

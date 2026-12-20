@@ -128,7 +128,7 @@ extension BranchModelTests {
         try await git("fetch", "--quiet", "backup", in: clones.work)
         var model = try await measuredModel(clones)
         #expect(model.branch.upstreamLine() == "up to date with origin and backup")
-        #expect(model.branch.upstreamLinePieces().last == .remote(name: "backup", isTracked: false))
+        #expect(model.branch.upstreamLinePieces().last == .remote("backup", name: "backup", isTracked: false))
 
         try await commit("Mine", in: clones.work, file: "mine.txt", text: "1\n")
         model = try await measuredModel(clones)

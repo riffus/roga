@@ -59,12 +59,27 @@ struct GitColorsTests {
     func everyLaneReadsOnARowAndOnASelectedOne(theme: ColorTheme) throws {
         let colors = theme.colors
         for look in Self.looks {
-            // Clouds and the ring around HEAD's dot sit on the same rows.
-            let clouds = [true, false].map(GitColors.cloud(isTracked:))
-            for mark in (colors.lanes + [colors.current, colors.branch(.gray).mark]).map(\.color) + clouds {
+            // Remotes' marks and the ring around HEAD's dot sit on the same rows.
+            let marks = [true, false].map(GitColors.remoteMark(isTracked:))
+            for mark in (colors.lanes + [colors.current, colors.branch(.gray).mark]).map(\.color) + marks {
                 let value = try luminance(mark, in: look)
                 #expect(contrast(value, luminance(ofGray: look.surface)) >= 3, "\(theme) in \(look.name.rawValue)")
                 #expect(contrast(value, luminance(ofGray: look.selection)) >= 3, "\(theme) in \(look.name.rawValue)")
+            }
+        }
+    }
+
+    /// A remote's mark says by its color alone whether a branch here tracks the
+    /// remote's branch (decision 201), so the two colors are told apart on every
+    /// fill and both still show.
+    @Test(arguments: ColorTheme.allCases)
+    func aMarkNothingTracksShowsOnAFilledBadgeAndIsFainter(theme: ColorTheme) throws {
+        for look in Self.looks {
+            for color in theme.colors.branches.map(\.pushed) + [theme.colors.branch(.gray)] {
+                let fill = try luminance(color.fill.color, in: look)
+                let quiet = try contrast(luminance(color.quietOnFill.color, in: look), fill)
+                #expect(quiet >= 3, "\(theme) in \(look.name.rawValue)")
+                #expect(try contrast(luminance(color.onFill.color, in: look), fill) / quiet >= 1.3, "\(theme) in \(look.name.rawValue)")
             }
         }
     }

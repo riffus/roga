@@ -132,6 +132,10 @@ enum ThemeSample {
         Commit(id: "1c0be7a4", minutesAgo: 3_000),
     ]
 
+    /// The sample's one remote. Its mark is Roga's own globe, since this is a
+    /// picture of no repository in particular.
+    static let remotes = RemoteOrder(["origin"], hosts: ["origin": .web])
+
     /// How many of the commits show, which leaves out the one they all come from.
     static let shownRows = 6
     /// The commit `HEAD` is on, which is the one whose files show underneath.
@@ -174,7 +178,7 @@ enum ThemeSample {
         return ordered.prefix(shownRows).enumerated().compactMap { row, position in
             guard let commit = byPosition[position] else { return nil }
             let badges = commit.badges.map { badge in
-                var badge = badge
+                var badge = badge.ordered(by: remotes)
                 if badge.isLocalBranch { badge.tint = BranchTint(lane: lanes.color(of: position), isFaint: commit.isOnlyHere) }
                 return badge
             }

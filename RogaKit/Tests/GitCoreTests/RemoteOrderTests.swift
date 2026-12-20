@@ -57,4 +57,21 @@ struct RemoteOrderTests {
         #expect(letters(["upstream"]) == [nil])
         #expect(RemoteOrder(["origin"]).letters(of: "gone") == nil)
     }
+
+    /// Each remote's mark says what it's on. One whose address hasn't been read
+    /// has none yet, and one that isn't configured any more has the mark of a
+    /// remote Roga knows nothing about (decision 201).
+    @Test func aMarkSaysWhatARemoteIsOn() {
+        let hosts: [String: RemoteHost] = ["origin": .gitHub, "backup": .folder]
+        let order = RemoteOrder(["origin", "backup", "gone"], hosts: hosts)
+        #expect(order.mark(of: "origin") == RemoteMark(host: .gitHub))
+        #expect(order.mark(of: "backup") == RemoteMark(host: .folder, letters: "b"))
+        #expect(order.mark(of: "gone") == RemoteMark(host: .unknown, letters: "g"))
+        #expect(RemoteOrder(["origin"]).mark(of: "origin") == RemoteMark(host: nil))
+        // A remote that moves to another host changes its mark, so the views
+        // that go by the order draw again.
+        #expect(order != RemoteOrder(["origin", "backup", "gone"], hosts: ["origin": .gitLab, "backup": .folder]))
+        // With no remotes, there's nothing to draw again.
+        #expect(RemoteOrder([String]()) == RemoteOrder([String](), hosts: [:]))
+    }
 }

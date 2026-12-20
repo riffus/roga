@@ -491,11 +491,14 @@ final class RepositoryModel {
     /// They come after history, and in a jj workspace `↑` needs them to know
     /// where a bookmark goes, so the branch row watches them.
     private(set) var remoteNames: [String] = []
+    /// What each of them is on, which says what its mark is (decision 201), or
+    /// nil until it's been read, when the marks have room but aren't drawn.
+    @ObservationIgnored private var remoteHosts: [String: RemoteHost]?
     /// The branches here that no remote has, by full name, which are a faint
     /// version of their color (decision 200). Empty while no remote has any
     /// branch, since being only here then sets none apart.
     @ObservationIgnored private var branchesOnlyHere: Set<String> = []
-    /// The order the remotes come in, which history's badges have their clouds
+    /// The order the remotes come in, which history's badges have their marks
     /// in. It's the remotes named so far and any that only have branches left,
     /// as the refs card has them.
     @ObservationIgnored private(set) var remoteOrder = RemoteOrder([String]()) {
@@ -1259,25 +1262,46 @@ final class RepositoryModel {
     /// for git as they open.
     private func updateRefRelations(head: ObjectID?) {
         refRelationsUpdate?.cancel()
-        guard let head else {
-            refRelations = nil
-            return
-        }
+        if head == nil { refRelations = nil }
         refRelationsUpdate = Task {
-            async let remotes = session.remoteNames(in: worktree)
-            guard let relations = try? await session.refRelations(to: head, in: worktree), !Task.isCancelled else { return }
+            async let remotes = session.remoteHosts(in: worktree)
+            async let relations = relations(to: head)
+            // The remotes take one quick read, and the marks on screen wait for
+            // it, so they don't wait for the relations too.
+            let hosts = try? await remotes
+            guard !Task.isCancelled else { return }
+            showRemotes(hosts)
+            guard let head, let relations = await relations, !Task.isCancelled else { return }
             refRelations = (head, relations)
-            if let remotes = try? await remotes, remotes != remoteNames {
-                remoteNames = remotes
-            }
-            // A remote that was added or removed since can change the letters
-            // after the others' clouds, and one with no branches yet comes into
-            // the order only now.
-            let order = RemoteOrder(configured: remoteNames, refs: history?.refs.refs ?? [])
-            if order != remoteOrder {
-                remoteOrder = order
-                historyVersion += 1
-            }
+        }
+    }
+
+    private func relations(to head: ObjectID?) async -> [String: RefRelation]? {
+        guard let head else { return nil }
+        return try? await session.refRelations(to: head, in: worktree)
+    }
+
+    /// What each remote is on, unless it's been read before, when
+    /// `updateRefRelations` looks for changes after each history.
+    private func firstRemoteHosts() async -> [String: RemoteHost]? {
+        guard remoteHosts == nil else { return nil }
+        return try? await session.remoteHosts(in: worktree)
+    }
+
+    /// Takes in the remotes git has just listed, by what each is on, or nil when
+    /// it couldn't, which leaves the ones there are.
+    private func showRemotes(_ hosts: [String: RemoteHost]?) {
+        if let hosts, hosts.keys.sorted() != remoteNames {
+            remoteNames = hosts.keys.sorted()
+        }
+        remoteHosts = hosts ?? remoteHosts ?? [:]
+        // A remote that was added, moved or removed since can change the marks
+        // and the letters after them, and one with no branches yet comes into
+        // the order only now.
+        let order = RemoteOrder(configured: remoteNames, hosts: remoteHosts, refs: history?.refs.refs ?? [])
+        if order != remoteOrder {
+            remoteOrder = order
+            historyVersion += 1
         }
     }
 
@@ -1490,6 +1514,9 @@ final class RepositoryModel {
         // until the new one is complete. Another order moves every row anyway,
         // so its first screen shows at once.
         let isLoadingAgain = history?.sort == request.sort
+        // The first rows to show have their remotes' marks, so what the remotes
+        // are on is read beside the first history, which takes git longer.
+        async let firstHosts = firstRemoteHosts()
         do {
             var firstSnapshot = true
             var isComplete = false
@@ -1500,6 +1527,10 @@ final class RepositoryModel {
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
                     previewedCommits = []
+                    if let hosts = await firstHosts, remoteHosts == nil {
+                        remoteHosts = hosts
+                        remoteNames = hosts.keys.sorted()
+                    }
                     showRefs(of: history)
                 }
                 self.history = history
@@ -1545,6 +1576,7 @@ final class RepositoryModel {
         graphGeneration += 1
         texts = other.texts
         remoteNames = other.remoteNames
+        remoteHosts = other.remoteHosts
         previewedCommits = []
         missingCommits = []
         showRefs(of: history)
@@ -1582,7 +1614,7 @@ final class RepositoryModel {
     private func showRefs(of history: History) {
         badges = Self.badges(history, in: worktree, isJJ: isJJWorkspace)
         branchesOnlyHere = Self.branchesOnlyHere(history.refs.refs)
-        remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
+        remoteOrder = RemoteOrder(configured: remoteNames, hosts: remoteHosts, refs: history.refs.refs)
         reviewMain = Self.reviewMain(history.refs)
         updateRefRelations(head: history.refs.head)
     }
@@ -2251,8 +2283,8 @@ final class RepositoryModel {
     ///   badge there, since it's always detached, at the working copy's parent,
     ///   and the working copy's row has the workspace's badge. A remote's
     ///   branch that nothing tracks has a badge of its own there, as jj lists
-    ///   it, and so does one a bookmark tracks besides its upstream, with a
-    ///   filled cloud (decision 150).
+    ///   it, and so does one a bookmark tracks besides its upstream, with its
+    ///   mark in ink (decision 150).
     private static func badges(_ history: History, in worktree: String, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
         var tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
         if isJJ, let jj = history.jj { tracked.formUnion(jj.trackedRemoteBranches) }
@@ -2326,18 +2358,18 @@ final class RepositoryModel {
                     badge.jjBookmark = .conflicted
                     conflicted.insert(name)
                     marked.append(badge)
-                } else if let first = badge.cloudRefs.first {
+                } else if let first = badge.remoteRefs.first {
                     marked.append(CommitRowContent.Badge(
                         title: Ref.shortName(first),
                         kind: .remoteBranch,
                         refName: first,
-                        otherRemoteBranches: Array(badge.cloudRefs.dropFirst()),
+                        otherRemoteBranches: Array(badge.remoteRefs.dropFirst()),
                         tracked: Set([badge.upstream].compactMap(\.self))
                     ).ordered(by: remoteOrder))
                 }
                 continue
             }
-            if badge.kind == .remoteBranch, badge.cloudRefs.contains(where: deletedBookmarkCopies.contains) {
+            if badge.kind == .remoteBranch, badge.remoteRefs.contains(where: deletedBookmarkCopies.contains) {
                 badge.jjBookmark = .deletedHere
             }
             marked.append(badge)
@@ -2362,13 +2394,13 @@ final class RepositoryModel {
     /// upstream is on the commit or not. The remotes' branches of a name that no
     /// branch here has share a badge of their own (decision 135).
     ///
-    /// A remote's branch fills its cloud when one of the branches here tracks
+    /// A remote's branch has its mark in ink when one of the branches here tracks
     /// it, which `tracked` says.
     ///
     /// - Parameter joinsUntrackedCopies: Whether a remote's branch that
     ///   nothing tracks joins the badge of the branch here of its name. In a
     ///   jj workspace it doesn't, and only the copies `tracked` has join, each
-    ///   with a filled cloud, since jj tracks a bookmark's copy by its name
+    ///   with its mark in ink, since jj tracks a bookmark's copy by its name
     ///   (decision 150).
     static func badges(
         for refs: [Ref],

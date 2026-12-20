@@ -165,7 +165,7 @@ struct JJWorkspaceTests {
         #expect(!badges("above right").contains { $0.title.hasPrefix("feature") })
 
         // origin's other is struck through, and main isn't marked.
-        let other = try #require(badges("base").first { $0.cloudRefs.contains("refs/remotes/origin/other") })
+        let other = try #require(badges("base").first { $0.remoteRefs.contains("refs/remotes/origin/other") })
         #expect(other.jjBookmark == .deletedHere)
         #expect(other.spokenTitle == "other@origin, deleted here, so jj git push --deleted deletes it there")
         #expect(badges("base").filter { $0.jjBookmark != nil }.count == 1)

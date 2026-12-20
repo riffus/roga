@@ -38,10 +38,12 @@ enum RefDetailsLoader {
         }
         let remoteURLs = try await urls
         var remotes = RemoteDetails.grouping(try await remoteBranches, addresses: remoteURLs.mapValues(RemoteAddress.shown))
-        // The place comes from the URL itself, since a folder's path and a
-        // host's path look alike once they're shown.
+        // The place and the host come from the URL itself, since a folder's path
+        // and a host's path look alike once they're shown.
         for index in remotes.indices {
-            remotes[index].place = remoteURLs[remotes[index].name].map(RemoteAddress.place)
+            guard let url = remoteURLs[remotes[index].name] else { continue }
+            remotes[index].place = RemoteAddress.place(url)
+            remotes[index].host = RemoteHost(url: url)
         }
         // A remote's own main branch isn't merged into the main branch, however
         // far behind it is, and neither is another remote's of the same name.

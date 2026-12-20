@@ -1,5 +1,6 @@
 import AppKit
 import CommitGraph
+import GitCore
 import IconUI
 import ThemeUI
 
@@ -468,20 +469,21 @@ final class CommitCellView: NSView {
         }
         // The name gives way when the badge is cut short, and what follows it stays.
         var textMaxX = rect.maxX - padding
-        // A badge cut very short keeps as many clouds as stay inside it, the
-        // upstream's first.
+        // A badge cut very short keeps as many remotes' marks as stay inside it,
+        // the upstream's first.
         let room = textMaxX - rect.minX - padding
-        let clouds = CommitRowLayout.clouds(of: badge).prefix { $0.upperBound <= room }
-        if let last = clouds.last {
+        let marks = CommitRowLayout.remoteMarks(of: badge).prefix { $0.upperBound <= room }
+        if let last = marks.last {
             let start = textMaxX - last.upperBound
             textMaxX = start - CommitRowLayout.badgeIconGap
-            for (index, cloud) in clouds.enumerated() {
-                // On a filled badge, every cloud is the color of its text.
-                let color = look.cloudsTakeText ? look.text : GitColors.cloud(isTracked: badge.isCloudFilled(index))
-                drawCloud(isFilled: badge.isCloudFilled(index), color: color, at: start + cloud.lowerBound, in: rect)
-                if let letters = badge.cloudLetters(index) {
-                    let x = cloud.lowerBound + CommitRowLayout.cloudSize + CommitRowLayout.cloudLetterGap
-                    draw(letters, at: start + x, width: cloud.upperBound - x, style: look.letterStyle)
+            for (index, place) in marks.enumerated() {
+                let mark = badge.remoteMark(at: index)
+                if let host = mark.host {
+                    draw(host.icon, in: badge.tracksRemote(at: index) ? look.trackedMark : look.untrackedMark, at: start + place.lowerBound, on: rect)
+                }
+                if let letters = mark.letters {
+                    let x = place.lowerBound + CommitRowLayout.remoteMarkSize + CommitRowLayout.remoteLetterGap
+                    draw(letters, at: start + x, width: place.upperBound - x, style: look.letterStyle)
                 }
             }
         }
@@ -493,21 +495,33 @@ final class CommitCellView: NSView {
         icon.draw(in: iconRect.integral, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
-    /// A cloud for one of the remotes a badge stands for: filled where a branch
-    /// here tracks the remote's branch, and outlined where nothing does. It's drawn from a path rather than a symbol, because a
-    /// symbol can't be filled.
-    private func drawCloud(isFilled: Bool, color: NSColor, at x: CGFloat, in rect: NSRect) {
-        let size = CommitRowLayout.cloudSize
-        let box = CGRect(x: x, y: (rect.midY - size / 2).rounded(), width: size, height: size)
-        let path = NSBezierPath(cgPath: Cloud.path(in: box))
-        path.lineWidth = CommitRowLayout.cloudLineWidth
-        path.lineJoinStyle = .round
-        if isFilled {
-            color.setFill()
-            path.fill()
+    private struct RemoteMarkKey: Hashable {
+        var icon: Icon
+        var color: NSColor
+        var isDark: Bool
+        var theme: ColorTheme
+    }
+
+    /// The remotes' marks made so far, in each color a badge has them in.
+    private static var remoteMarkImages: [RemoteMarkKey: NSImage] = [:]
+
+    /// The mark of a remote a badge stands for, centered on the badge's middle.
+    private func draw(_ icon: Icon, in color: NSColor, at x: CGFloat, on badge: NSRect) {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = RemoteMarkKey(icon: icon, color: color, isDark: isDark, theme: ColorTheme.current)
+        let image: NSImage
+        if let made = Self.remoteMarkImages[key] {
+            image = made
+        } else {
+            let configuration = NSImage.SymbolConfiguration(pointSize: CommitRowLayout.remoteMarkPointSize, weight: .medium)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+            guard let made = icon.nsImage?.withSymbolConfiguration(configuration) else { return }
+            Self.remoteMarkImages[key] = made
+            image = made
         }
-        color.setStroke()
-        path.stroke()
+        let size = image.size
+        let frame = NSRect(x: x + (CommitRowLayout.remoteMarkSize - size.width) / 2, y: badge.midY - size.height / 2, width: size.width, height: size.height)
+        image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     fileprivate static func icon(for kind: CommitRowContent.Badge.Kind) -> NSImage? {
@@ -626,20 +640,23 @@ final class CommitCellView: NSView {
         /// For the name of a remote's copy of a bookmark deleted here
         /// (decision 142).
         let struckStyle: Style
-        /// For the letters after a cloud.
+        /// For the letters after a remote's mark.
         let letterStyle: Style
-        /// Whether its clouds take its text's color, as they do on a filled
-        /// badge.
-        let cloudsTakeText: Bool
+        /// The mark of a remote whose branch a branch here tracks, which is the
+        /// color of the text on a filled badge.
+        let trackedMark: NSColor
+        /// The mark of one whose branch nothing here tracks.
+        let untrackedMark: NSColor
 
-        private init(fill: NSColor, edge: NSColor, text: NSColor, weight: NSFont.Weight = .medium, cloudsTakeText: Bool = false) {
+        private init(fill: NSColor, edge: NSColor, text: NSColor, weight: NSFont.Weight = .medium, untrackedOnFill: NSColor? = nil) {
             self.fill = fill
             self.edge = edge
             self.text = text
             style = Style(font: .systemFont(ofSize: 11, weight: weight), color: text)
             struckStyle = Style(font: .systemFont(ofSize: 11, weight: weight), color: text, isStruck: true)
-            letterStyle = Style(font: .systemFont(ofSize: 10, weight: .semibold), color: cloudsTakeText ? text : Self.quietText)
-            self.cloudsTakeText = cloudsTakeText
+            letterStyle = Style(font: .systemFont(ofSize: 10, weight: .semibold), color: untrackedOnFill == nil ? Self.quietText : text)
+            trackedMark = untrackedOnFill == nil ? GitColors.remoteMark(isTracked: true) : text
+            untrackedMark = untrackedOnFill ?? GitColors.remoteMark(isTracked: false)
         }
 
         private static let plainFill = BranchColor.outlinedFill.color
@@ -652,7 +669,7 @@ final class CommitCellView: NSView {
         /// apart (decision 182).
         private static func here(_ tint: BranchTint) -> BadgeLook {
             let colors = GitColors.branch(tint)
-            return BadgeLook(fill: colors.fill, edge: tint.isFaint ? colors.edge : colors.fill, text: colors.onFill, cloudsTakeText: true)
+            return BadgeLook(fill: colors.fill, edge: tint.isFaint ? colors.edge : colors.fill, text: colors.onFill, untrackedOnFill: colors.quietOnFill)
         }
 
         /// Another local branch, outlined in its color, or ink on gray for what
@@ -730,19 +747,19 @@ struct CommitRowLayout {
     static let graphX = inset - LaneRenderer.spacing / 2
     static let badgePadding: CGFloat = 6
     static let badgeIconGap: CGFloat = 3
-    /// The space between the clouds on a badge that stands for several remotes.
-    static let badgeCloudGap: CGFloat = 1
-    /// The space between a cloud and the letters that say which remote it is.
-    static let cloudLetterGap: CGFloat = 1
-    /// The space after those letters, before the next cloud, so that they read
-    /// with the cloud before them.
-    static let cloudAfterLettersGap: CGFloat = 4
-    /// The box a cloud on a badge is drawn in, which stands for Lucide's 24
-    /// points at half their size.
-    static let cloudSize: CGFloat = 12
-    /// How thick a cloud's line is, which is Lucide's 2 points in its box, a
-    /// little heavier so that it reads at half size.
-    static let cloudLineWidth: CGFloat = 1.1
+    /// The space between the remotes' marks on a badge that stands for several.
+    static let remoteMarkGap: CGFloat = 2
+    /// The space between a remote's mark and the letters that say which remote
+    /// it is.
+    static let remoteLetterGap: CGFloat = 1
+    /// The space after those letters, before the next mark, so that they read
+    /// with the mark before them.
+    static let afterLettersGap: CGFloat = 4
+    /// The box a remote's mark is drawn in, which stands for the icons' 24-point
+    /// grid.
+    static let remoteMarkSize: CGFloat = 13
+    /// The font size whose symbols have a grid that wide.
+    static let remoteMarkPointSize: CGFloat = 11.5
     /// The space between a short ID and the shield after it.
     static let signedMarkGap: CGFloat = 4
     /// The space between the subject and the body.
@@ -825,19 +842,19 @@ struct CommitRowLayout {
     private static func badgeWidth(_ badge: CommitRowContent.Badge) -> CGFloat {
         let look = CommitCellView.BadgeLook.of(badge)
         let iconWidth = CommitCellView.icon(for: badge.kind).map { $0.size.width + badgeIconGap } ?? 0
-        let cloudWidth = clouds(of: badge).last.map { badgeIconGap + $0.upperBound } ?? 0
-        return badgePadding + iconWidth + width(of: badge.shownName, in: look.style) + cloudWidth + badgePadding
+        let marksWidth = remoteMarks(of: badge).last.map { badgeIconGap + $0.upperBound } ?? 0
+        return badgePadding + iconWidth + width(of: badge.shownName, in: look.style) + marksWidth + badgePadding
     }
 
-    /// The room each of a badge's clouds takes with its letters, from where the
-    /// first starts.
-    static func clouds(of badge: CommitRowContent.Badge) -> [ClosedRange<CGFloat>] {
+    /// The room the mark of each remote a badge stands for takes with its
+    /// letters, from where the first starts.
+    static func remoteMarks(of badge: CommitRowContent.Badge) -> [ClosedRange<CGFloat>] {
         var x: CGFloat = 0
-        return (0..<badge.cloudCount).map { index in
-            let letters = badge.cloudLetters(index).map { cloudLetterGap + width(of: $0, in: CommitCellView.BadgeLook.of(badge).letterStyle) }
-            let cloud = x...(x + cloudSize + (letters ?? 0))
-            x = cloud.upperBound + (letters == nil ? badgeCloudGap : cloudAfterLettersGap)
-            return cloud
+        return badge.remoteRefs.indices.map { index in
+            let letters = badge.remoteMark(at: index).letters.map { remoteLetterGap + width(of: $0, in: CommitCellView.BadgeLook.of(badge).letterStyle) }
+            let mark = x...(x + remoteMarkSize + (letters ?? 0))
+            x = mark.upperBound + (letters == nil ? remoteMarkGap : afterLettersGap)
+            return mark
         }
     }
 

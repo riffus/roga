@@ -1294,7 +1294,7 @@ struct RowBadgeTests {
         #expect(badges.map(\.title) == ["main"])
         #expect(badges.first?.upstream == nil)
         #expect(badges.first?.otherRemoteBranches == ["refs/remotes/ado/main"])
-        #expect(badges.first?.cloudRefs == ["refs/remotes/ado/main"])
+        #expect(badges.first?.remoteRefs == ["refs/remotes/ado/main"])
         // A branch with no upstream at all takes them too.
         #expect(titles(ref("refs/heads/fix"), ref("refs/remotes/origin/fix"), ref("refs/remotes/upstream/fix")) == ["fix"])
     }
@@ -1317,11 +1317,11 @@ struct RowBadgeTests {
         #expect(badges.map(\.title) == ["main", "fix", "origin/fix", "upstream/main"])
         #expect(badges[0].upstream == "refs/remotes/origin/main")
         #expect(badges[0].otherRemoteBranches.isEmpty)
-        #expect(badges[1].cloudRefs.isEmpty)
+        #expect(badges[1].remoteRefs.isEmpty)
         #expect(badges[2].otherRemoteBranches == ["refs/remotes/upstream/fix"])
 
         // A copy the bookmark tracks on another remote joins its badge, with
-        // a filled cloud.
+        // its mark in ink.
         let tracking = RepositoryModel.badges(
             for: [
                 ref("refs/heads/main", upstream: "refs/remotes/origin/main"),
@@ -1333,7 +1333,7 @@ struct RowBadgeTests {
             joinsUntrackedCopies: false
         )
         #expect(tracking.map(\.title) == ["main"])
-        #expect(tracking[0].cloudRefs == ["refs/remotes/origin/main", "refs/remotes/upstream/main"])
+        #expect(tracking[0].remoteRefs == ["refs/remotes/origin/main", "refs/remotes/upstream/main"])
         #expect(tracking[0].tracked == ["refs/remotes/upstream/main"])
     }
 
@@ -1371,8 +1371,8 @@ struct RowBadgeTests {
         #expect(titles(ref("refs/heads/main", upstream: "refs/remotes/origin/main"), ref("refs/remotes/origin/main"), ref("refs/tags/v1.0")) == ["main", "v1.0"])
     }
 
-    /// A remote's branch says whether a branch here tracks it, which fills its
-    /// cloud.
+    /// A remote's branch says whether a branch here tracks it, which puts
+    /// its mark in ink.
     @Test func aRemotesBranchSaysWhetherItsTracked() {
         let badges = RepositoryModel.badges(
             for: [

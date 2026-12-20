@@ -123,14 +123,17 @@ public struct RemoteDetails: Sendable, Hashable {
     /// Where it is in a word, as `RemoteAddress.place(_:)` gives it, such as
     /// `github.com`, or nil when it isn't configured.
     public var place: String?
+    /// What it's on, which says what its mark is (decision 201).
+    public var host: RemoteHost
     /// Its branches, sorted by name. Symbolic refs such as `origin/HEAD`
     /// aren't branches of their own, so they aren't here.
     public var branches: [RemoteBranchDetails]
 
-    public init(name: String, address: String? = nil, place: String? = nil, branches: [RemoteBranchDetails] = []) {
+    public init(name: String, address: String? = nil, place: String? = nil, host: RemoteHost = .unknown, branches: [RemoteBranchDetails] = []) {
         self.name = name
         self.address = address
         self.place = place
+        self.host = host
         self.branches = branches
     }
 

@@ -40,8 +40,8 @@ struct ThemePreviewTests {
         // show on a selected row's gray, which is where they're hardest to read.
         let current = try #require(rows.firstIndex { $0.badges.contains { $0.kind == .currentBranch } })
         #expect(current == ThemeSample.selectedRow)
-        // A branch that's in sync with its upstream has a cloud.
-        #expect(rows.flatMap(\.badges).contains { $0.upstream != nil })
+        // A branch that's in sync with its upstream has its remote's mark.
+        #expect(rows.flatMap(\.badges).contains { $0.upstream != nil && $0.remoteMarks == [RemoteMark(host: .web)] })
         #expect(rows.allSatisfy { $0.subject?.isEmpty == false && $0.date?.isEmpty == false && $0.shortID.count == 8 })
     }
 

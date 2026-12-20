@@ -430,7 +430,7 @@ extension RepositoryModel {
         let target = HistoryMenu.Target(commit: commit, shortID: content.shortID, subject: content.subject, ref: ref)
         var actions = actions(for: target, pasteboard: pasteboard, showWorktree: showWorktree)
         // Away from the badges, the ref's own badge says whether there's a remote to choose.
-        if let badge = badge ?? ref.flatMap({ ref in content.badges.first { $0.cloudRefs.contains(ref) } }) {
+        if let badge = badge ?? ref.flatMap({ ref in content.badges.first { $0.remoteRefs.contains(ref) } }) {
             actions.checkOutFrom = checkingOutFrom(badge, showWorktree: showWorktree)
         }
         // Every branch on a row has the same history.
@@ -479,11 +479,11 @@ extension RepositoryModel {
     /// row of a branch only on remotes asks (decision 135). With a branch here
     /// of their name, each one checks that out, so there's nothing to choose.
     func checkingOutFrom(_ badge: CommitRowContent.Badge, showWorktree: @escaping (String, ObjectID?) -> Void) -> [HistoryMenu.Choice] {
-        guard badge.kind == .remoteBranch, badge.cloudRefs.count > 1, let first = badge.refName,
+        guard badge.kind == .remoteBranch, badge.remoteRefs.count > 1, let first = badge.refName,
               let name = Ref.nameOnItsRemote(first),
               history?.refs.refs.contains(where: { $0.name == Ref.branchPrefix + name }) == false
         else { return [] }
-        return badge.cloudRefs.map { ref in
+        return badge.remoteRefs.map { ref in
             HistoryMenu.Choice(title: Ref.shortName(ref)) { [weak self] in self?.checkOut(ref: ref, showWorktree: showWorktree) }
         }
     }
