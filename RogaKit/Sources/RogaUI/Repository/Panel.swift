@@ -85,9 +85,9 @@ enum Palette {
         tint.lane == nil ? .secondary : Color(nsColor: ColorTheme.observed.colors.branch(tint).mark.color)
     }
 
-    /// A remote's cloud, as it is on a badge in history.
-    static func cloud(isTracked: Bool) -> Color {
-        Color(nsColor: GitColors.cloud(isTracked: isTracked))
+    /// A remote's mark, as it is on a badge in history.
+    static func remoteMark(isTracked: Bool) -> Color {
+        Color(nsColor: GitColors.remoteMark(isTracked: isTracked))
     }
 
     /// What was added, and commits ahead of the upstream.

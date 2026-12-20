@@ -50,8 +50,8 @@ public struct CommitRowContent: Hashable {
         /// branch here has it (decision 135).
         public var otherRemoteBranches: [String]
         /// Which of a remote's branches the badge stands for a branch here
-        /// tracks, which fills their clouds. A remote's branch that nothing
-        /// tracks has an outlined one. In a jj workspace, a bookmark's badge
+        /// tracks, which puts their marks in ink. The mark of a remote's branch
+        /// that nothing tracks is gray. In a jj workspace, a bookmark's badge
         /// can stand for copies it tracks on other remotes besides its
         /// upstream, which are here too (decision 150).
         public var tracked: Set<String>
@@ -59,10 +59,9 @@ public struct CommitRowContent: Hashable {
         /// (decision 200). A remote's branch, a tag and a detached `HEAD` stay
         /// gray whatever this is.
         public var tint = BranchTint.gray
-        /// What follows each cloud to say which remote it stands for, which
-        /// `ordered(by:)` gives it as the row shows, since that's what knows
-        /// the remotes. Nil for origin, whose cloud is bare.
-        public var cloudLetters: [String?] = []
+        /// The mark of each remote in `remoteRefs`, which `ordered(by:)` gives
+        /// it as the row shows, since that's what knows the remotes.
+        public var remoteMarks: [RemoteMark] = []
         /// What jj says of the bookmark the badge stands for, when it's more
         /// than where it points (decision 142).
         public var jjBookmark: JJBookmarkMark?
@@ -103,10 +102,10 @@ public struct CommitRowContent: Hashable {
             self.isJJ = isJJ
         }
 
-        /// The same badge with its clouds in the remotes' order, and the letters
-        /// that say which remote each is. A badge for more than one remote's
-        /// branch stands for the first of them in that order, which it's named
-        /// for and which checking it out goes to.
+        /// The same badge with its remotes in order, each with its mark. A
+        /// badge for more than one remote's branch stands for the first of them
+        /// in that order, which it's named for and which checking it out goes
+        /// to.
         public func ordered(by order: RemoteOrder) -> Badge {
             var badge = self
             func inOrder(_ names: [String]) -> [String] {
@@ -120,40 +119,35 @@ public struct CommitRowContent: Hashable {
             } else {
                 badge.otherRemoteBranches = inOrder(otherRemoteBranches)
             }
-            badge.cloudLetters = badge.cloudRefs.map { order.remote(ofRemoteBranch: $0).flatMap(order.letters(of:)) }
+            badge.remoteMarks = badge.remoteRefs.map { order.remote(ofRemoteBranch: $0).map(order.mark(of:)) ?? RemoteMark(host: .unknown) }
             return badge
         }
 
-        /// The full names of the remote branches its clouds stand for: a local
-        /// branch's upstream and the other remotes' branches of its name, those
-        /// of them on this commit, or a remote's branch itself and the other
-        /// remotes' branches of its name.
-        public var cloudRefs: [String] {
+        /// The full names of the remote branches it stands for, each of which
+        /// has its remote's mark after the badge's name: a local branch's
+        /// upstream and the other remotes' branches of its name, those of them
+        /// on this commit, or a remote's branch itself and the other remotes'
+        /// branches of its name.
+        public var remoteRefs: [String] {
             if kind == .remoteBranch { return refName.map { [$0] + otherRemoteBranches } ?? [] }
             return [upstream].compactMap(\.self) + otherRemoteBranches
         }
 
-        /// How many clouds the badge has, which is one for each remote it stands
-        /// for.
-        var cloudCount: Int {
-            cloudRefs.count
-        }
-
-        /// Whether a cloud is filled. A local branch's first cloud is its
-        /// upstream, which it tracks, while that's on this commit, and the rest
-        /// are other remotes' branches of its name, which it doesn't, except a
-        /// jj bookmark's other tracked copies. A remote's branch's cloud is
-        /// filled when a branch here tracks it.
-        func isCloudFilled(_ index: Int) -> Bool {
-            let refs = cloudRefs
+        /// Whether a branch here tracks the remote's branch at `index` in
+        /// `remoteRefs`, which puts its mark in ink. A local branch's first one
+        /// is its upstream, which it tracks, while that's on this commit, and
+        /// the rest are other remotes' branches of its name, which it doesn't,
+        /// except a jj bookmark's other tracked copies.
+        func tracksRemote(at index: Int) -> Bool {
+            let refs = remoteRefs
             let isTracked = refs.indices.contains(index) && tracked.contains(refs[index])
             guard kind == .remoteBranch else { return index == 0 && upstream != nil || isTracked }
             return isTracked
         }
 
-        /// The letters after a cloud, if it has any.
-        func cloudLetters(_ index: Int) -> String? {
-            cloudLetters.indices.contains(index) ? cloudLetters[index] : nil
+        /// The mark of the remote at `index` in `remoteRefs`.
+        func remoteMark(at index: Int) -> RemoteMark {
+            remoteMarks.indices.contains(index) ? remoteMarks[index] : RemoteMark(host: nil)
         }
 
         /// Whether double-clicking the badge checks out its branch. There's
@@ -180,9 +174,9 @@ public struct CommitRowContent: Hashable {
             }
         }
 
-        /// What the badge shows. A remote's branch shows its own name, so that it
-        /// reads like the local branch of that name, and its cloud says it's
-        /// on a remote, and which one. A remote whose name has a slash in it is
+        /// What the badge shows. A remote's branch shows its own name, so that
+        /// it reads like the local branch of that name, and the mark after it
+        /// says which remote it's on. A remote whose name has a slash in it is
         /// cut at the slash, which only changes what's drawn: the tooltip and
         /// the menu have the whole name.
         var shownName: String {
@@ -200,14 +194,14 @@ public struct CommitRowContent: Hashable {
             case .conflicted:
                 return String(title.dropLast(2)) + ", conflicted: jj has it on more than one change"
             case .deletedHere:
-                return Self.listed(cloudRefs.map(Ref.jjName)) + ", deleted here, so jj git push --deleted deletes it there"
+                return Self.listed(remoteRefs.map(Ref.jjName)) + ", deleted here, so jj git push --deleted deletes it there"
             case nil:
                 break
             }
             let isJJ = isJJ
             let name = { (ref: String) in isJJ ? Ref.jjName(ref) : Ref.shortName(ref) }
-            if kind == .remoteBranch, !cloudRefs.isEmpty {
-                let refs = cloudRefs
+            if kind == .remoteBranch, !remoteRefs.isEmpty {
+                let refs = remoteRefs
                 let tracked = refs.filter(self.tracked.contains).map(name)
                 let untracked = refs.filter { !self.tracked.contains($0) }.map(name)
                 let here = isJJ ? (one: "a bookmark", many: "bookmarks") : (one: "a branch", many: "branches")
@@ -225,8 +219,8 @@ public struct CommitRowContent: Hashable {
             case .workspace: parts.append("jj workspace")
             case .branch, .otherDetachedHead, .tag, .mark: break
             }
-            if !cloudRefs.isEmpty {
-                parts.append("in sync with " + Self.listed(cloudRefs.map(name)))
+            if !remoteRefs.isEmpty {
+                parts.append("in sync with " + Self.listed(remoteRefs.map(name)))
             }
             return parts.joined(separator: ", ")
         }

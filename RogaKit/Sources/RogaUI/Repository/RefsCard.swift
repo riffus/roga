@@ -1,5 +1,6 @@
 import AppKit
 import GitCore
+import HistoryUI
 import IconUI
 import MenuUI
 import SwiftUI
@@ -22,8 +23,8 @@ import ThemeUI
 /// it opens goes where the card was.
 ///
 /// It draws its own rows rather than using a `List`, for the same reason as the
-/// sidebar: its rows have marks and clouds of their own. So it handles the arrow
-/// keys itself.
+/// sidebar: its rows have marks of their own. So it handles the arrow keys
+/// itself.
 struct RefsCard: View {
     let model: RepositoryModel
     let worktree: Worktree
@@ -466,7 +467,7 @@ struct RefsCard: View {
             show: { go(to: row) }
         ) {
             if let line = row.line {
-                CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
+                CopyMarks(line: line, order: refs.remoteOrder, select: selectCopy)
             }
         }
         .id(row.id)
@@ -548,7 +549,7 @@ struct RefsCard: View {
     /// line in history, or a faint version of it while no remote has the branch
     /// (decision 200). The branch checked out here has its name filled in that
     /// color, as its badge in history is. What it says after its name is in
-    /// `BranchDetails.RowState`, then a cloud for each remote's copy of it
+    /// `BranchDetails.RowState`, then the mark of each remote with a copy of it
     /// (decision 135), and the rest is in its tooltip.
     ///
     /// - Parameters:
@@ -583,7 +584,7 @@ struct RefsCard: View {
         ) {
             HStack(spacing: 6) {
                 BranchRowState(state: branch.rowState(isCurrent: isCurrent))
-                CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
+                CopyMarks(line: line, order: refs.remoteOrder, select: selectCopy)
             }
         }
         .id(branch.name)
@@ -653,10 +654,10 @@ struct RefsCard: View {
 
     /// A branch that only remotes have, on one line (decision 135): a dashed
     /// branch where a branch here has its icon, its name in gray, `merged` when
-    /// it's merged on every remote that has it, and an outlined cloud for each
-    /// of those remotes. Clicking it selects the first remote's copy, and
-    /// double-clicking checks that copy out. Its menu asks which remote to check
-    /// out from when there's more than one.
+    /// it's merged on every remote that has it, and the mark of each of those
+    /// remotes. Clicking it selects the first remote's copy, and double-clicking
+    /// checks that copy out. Its menu asks which remote to check out from when
+    /// there's more than one.
     private func onlyOnRemotesRow(_ line: BranchLine, title: String, depth: Int) -> some View {
         let details = line.detailsOnlyOnRemotes(isJJ: model.isJJWorkspace)
         let first = line.copies[0]
@@ -677,7 +678,7 @@ struct RefsCard: View {
         ) {
             HStack(spacing: 6) {
                 BranchRowState(state: line.isMerged ? .merged : .quiet)
-                CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
+                CopyMarks(line: line, order: refs.remoteOrder, select: selectCopy)
             }
         }
         .id(line.name)
@@ -700,14 +701,14 @@ struct RefsCard: View {
         )
     }
 
-    /// Selecting each remote's copy, for VoiceOver, which can't click a cloud.
+    /// Selecting each remote's copy, for VoiceOver, which can't click a mark.
     private func selectingCopies(_ copies: [RemoteCopy]) -> [RefRowAction] {
         copies.filter { $0.branch != nil }.map { copy in
             RefRowAction(title: "Select \(Ref.shortName(copy.name))") { selectCopy(copy) }
         }
     }
 
-    /// Selects a remote's copy of a branch, from its cloud, which leaves the
+    /// Selects a remote's copy of a branch, from its mark, which leaves the
     /// branch's row selected while history shows the copy's commit.
     private func selectCopy(_ copy: RemoteCopy) {
         guard let tip = copy.branch?.tip else { return }
@@ -800,7 +801,7 @@ struct RefsCard: View {
 
     /// Whether a branch's row shows as selected, which it does while history
     /// has the branch's commit selected, or a remote's copy's, after a click on
-    /// the copy's cloud.
+    /// the copy's mark.
     private func isSelected(_ line: BranchLine) -> Bool {
         if let local = line.local, isSelected(local.name, local.tip) { return true }
         return line.copies.contains { copy in copy.branch.map { isSelected(copy.name, $0.tip) } ?? false }
@@ -1241,7 +1242,7 @@ enum RefIcon {
 
 /// A worktree's row in the card, which says what its row at the top of history
 /// says, on a line of the card's.
-private struct WorktreeRefRow<Clouds: View>: View {
+private struct WorktreeRefRow<Marks: View>: View {
     let row: ListedWorktree
     /// Whether it's the worktree the window shows.
     let isShown: Bool
@@ -1252,7 +1253,7 @@ private struct WorktreeRefRow<Clouds: View>: View {
     let menu: [RefMenu.Entry]
     let animation: HouseWindowAnimation
     let show: () -> Void
-    @ViewBuilder let clouds: Clouds
+    @ViewBuilder let marks: Marks
     @State private var isHovering = false
 
     private var facts: WorktreeFacts { row.worktree.facts }
@@ -1274,7 +1275,7 @@ private struct WorktreeRefRow<Clouds: View>: View {
                         .padding(.trailing, -4)
                 }
                 if let counts { AheadBehind(ahead: counts.ahead, behind: counts.behind) }
-                clouds
+                marks
             }
             .fixedSize()
         }
@@ -1396,7 +1397,7 @@ private struct RefRow<Trailing: View>: View {
     /// It gives way before the title and fades out where the row ends.
     var detail: String?
     /// Its tooltip, when it says more than the title does. The tooltip is the
-    /// title's alone, so that a cloud shows its own.
+    /// title's alone, so that a remote's mark shows its own.
     var help: String?
     /// What VoiceOver reads after the title, for a row whose second line is in
     /// its tooltip.
@@ -1420,7 +1421,7 @@ private struct RefRow<Trailing: View>: View {
     /// What double-clicking the row does, after its first click has done `action`.
     var doubleAction: (() -> Void)?
     /// What VoiceOver offers for the parts of the row it can't click, such
-    /// as selecting a remote's copy, which a cloud does (decision 135).
+    /// as selecting a remote's copy, which a remote's mark does (decision 135).
     var extraActions: [RefRowAction] = []
     @ViewBuilder var trailing: Trailing
     @State private var isHovering = false
@@ -1596,13 +1597,14 @@ private struct RefFolderRow: View {
     }
 }
 
-/// A cloud for each remote's copy of a branch, after its counts (decision 135):
-/// filled for the upstream, dashed for an upstream that's gone, and outlined for
-/// a copy that nothing here tracks, each with the letters that say which remote
-/// it is after it, unless it's origin (decision 200). A branch whose upstream
-/// has another name has that name after the clouds. Each cloud has a tooltip of
-/// its own, and clicking one selects its copy's commit.
-private struct CopyClouds: View {
+/// The mark of each remote that has a copy of a branch, after its counts
+/// (decision 135): in ink for the upstream, gray for a copy that nothing here
+/// tracks, and a dashed ring in place of an upstream that's gone (decision 201),
+/// each with the letters that say which remote it is after it, unless it's
+/// origin (decision 200). A branch whose upstream has another name has that name
+/// after the marks. Each mark has a tooltip of its own, and clicking one selects
+/// its copy's commit.
+private struct CopyMarks: View {
     let line: BranchLine
     let order: RemoteOrder
     let select: (RemoteCopy) -> Void
@@ -1612,13 +1614,13 @@ private struct CopyClouds: View {
         if !line.copies.isEmpty {
             HStack(spacing: 1) {
                 ForEach(line.copies, id: \.name) { copy in
-                    let isTracked = copy.kind == .upstream || copy.kind == .alsoTracked
+                    let mark = order.mark(of: copy.remote)
                     HStack(spacing: 0) {
-                        CloudMark(isFilled: isTracked, isDashed: copy.kind == .gone)
-                            .foregroundStyle(Palette.cloud(isTracked: isTracked))
-                            .frame(width: 14, height: 14)
-                            .frame(width: 15)
-                        if let letters = order.letters(of: copy.remote) {
+                        (copy.kind == .gone ? Icon.circleDashed : mark.host?.icon ?? .remote).image
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.remoteMark(isTracked: copy.kind == .upstream || copy.kind == .alsoTracked))
+                            .frame(width: 16, height: 14)
+                        if let letters = mark.letters {
                             Text(letters)
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(.secondary)

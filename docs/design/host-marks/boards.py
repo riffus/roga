@@ -183,7 +183,9 @@ CSS = bl.CSS + "\n" + _theme_vars("l") + "\n" + _theme_vars("d") + r"""
 # ---------------------------------------------------------------- marks
 
 def _mark_file(name: str) -> str:
-    text = (HERE / "marks" / f"{name}.svg").read_text()
+    # The ones the app has are with its icons.
+    files = (HERE.parent / "icons" / "hosts" / f"{name}.svg", HERE / "marks" / f"{name}.svg")
+    text = next(f for f in files if f.exists()).read_text()
     return bl.svg(re.search(r"(<path .*?)/>", text).group(1) + "></path>")
 
 

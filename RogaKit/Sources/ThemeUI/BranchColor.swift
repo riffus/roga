@@ -32,6 +32,21 @@ public struct BranchColor: Sendable {
     public let fill: ThemeColor
     /// Text on that fill.
     public let onFill: ThemeColor
+    /// The mark of a remote on that fill whose branch nothing here tracks: the
+    /// text's color, faded as far as 3:1 allows (decision 201).
+    public let quietOnFill: ThemeColor
+
+    init(mark: ThemeColor, edge: ThemeColor, text: ThemeColor, fill: ThemeColor, onFill: ThemeColor) {
+        self.mark = mark
+        self.edge = edge
+        self.text = text
+        self.fill = fill
+        self.onFill = onFill
+        func quiet(_ color: NSColor, on fill: NSColor) -> NSColor {
+            stride(from: 0.6, to: 1, by: 0.01).lazy.map { color.mixed($0, over: fill) }.first { $0.contrast(with: fill) >= 3 } ?? color
+        }
+        quietOnFill = ThemeColor(light: quiet(onFill.light, on: fill.light), dark: quiet(onFill.dark, on: fill.dark))
+    }
 
     /// What fills an outlined badge, whatever's behind the row.
     public static let outlinedFill = ThemeColor(srgb: 0xFFFFFF, 0x2A2A29)

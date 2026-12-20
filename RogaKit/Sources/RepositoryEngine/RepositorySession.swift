@@ -601,6 +601,12 @@ public actor RepositorySession {
         try await RefDetailsLoader.remoteURLs(git: git, in: worktree).keys.sorted()
     }
 
+    /// What each of the repository's remotes is on, by the remote's name.
+    @concurrent
+    public nonisolated func remoteHosts(in worktree: String) async throws -> [String: RemoteHost] {
+        try await RefDetailsLoader.remoteURLs(git: git, in: worktree).mapValues(RemoteHost.init(url:))
+    }
+
     /// What fast-forwarding a branch that isn't checked out to its upstream runs,
     /// by its arguments after `git`. git refuses when that isn't a fast-forward, or
     /// when a worktree has the branch checked out.

@@ -79,7 +79,7 @@ let package = Package(
         // so that what SwiftPM generates to find them can be used from anywhere.
         .target(
             name: "IconUI",
-            resources: [.process("Icons.xcassets"), .copy("LICENSE-lucide.txt")],
+            resources: [.process("Icons.xcassets"), .copy("LICENSE-lucide.txt"), .copy("LICENSE-octicons.txt"), .copy("LICENSE-material-design-icons.txt")],
             swiftSettings: settings
         ),
         // The color themes (decision 71). Like IconUI, it doesn't make the main

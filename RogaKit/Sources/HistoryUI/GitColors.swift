@@ -19,6 +19,7 @@ public enum GitColors {
         public let text: NSColor
         public let fill: NSColor
         public let onFill: NSColor
+        public let quietOnFill: NSColor
     }
 
     private static let branches = colors(isFaint: false)
@@ -33,7 +34,14 @@ public enum GitColors {
         func following(_ part: @escaping @Sendable (BranchColor) -> ThemeColor) -> NSColor {
             ColorTheme.following { part($0.branch(tint)) }
         }
-        return Branch(mark: following(\.mark), edge: following(\.edge), text: following(\.text), fill: following(\.fill), onFill: following(\.onFill))
+        return Branch(
+            mark: following(\.mark),
+            edge: following(\.edge),
+            text: following(\.text),
+            fill: following(\.fill),
+            onFill: following(\.onFill),
+            quietOnFill: following(\.quietOnFill)
+        )
     }
 
     /// The colors of a branch.
@@ -42,14 +50,17 @@ public enum GitColors {
         return tint.isFaint ? faintBranches[lane % lanes.count] : branches[lane % lanes.count]
     }
 
-    /// A remote's cloud, which says a remote has the branch and leaves color to
+    /// A remote's mark, which says a remote has the branch and leaves color to
     /// the branch (decision 200): ink where a branch here tracks the remote's,
-    /// and gray where none does.
-    public static func cloud(isTracked: Bool) -> NSColor {
-        isTracked ? ink : gray.mark
+    /// and gray where none does. Nothing else says which it is, since a site's
+    /// own mark can't be outlined, so the gray is as far from the ink as 3:1 on
+    /// a selected row allows (decision 201).
+    public static func remoteMark(isTracked: Bool) -> NSColor {
+        isTracked ? ink : quietMark
     }
 
     private static let ink = color(light: 0x1F1F1E, dark: 0xECECEA)
+    private static let quietMark = color(light: 0x82827C, dark: 0x8A8A84)
 
     /// The tip of the branch being pulled in a pull's dialog, and `HEAD` in the
     /// first run's lane, which are pictures of no branch in particular.

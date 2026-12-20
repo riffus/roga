@@ -1,8 +1,8 @@
-/// The order a repository's remotes come in wherever a branch has a cloud for
-/// each, and the letters that tell their clouds apart (decision 200). origin
-/// comes first, because it's the remote a clone starts with and the one most
-/// branches track, and the rest follow from A to Z. History, the refs card and
-/// the title row all go by the same order.
+/// The order a repository's remotes come in wherever a branch has a mark for
+/// each, what each one's mark is (decision 201), and the letters that say which
+/// remote it is (decision 200). origin comes first, because it's the remote a
+/// clone starts with and the one most branches track, and the rest follow from A
+/// to Z. History, the refs card and the title row all go by the same order.
 public struct RemoteOrder: Sendable, Hashable {
     /// The remotes' names, in order.
     public let names: [String]
@@ -11,14 +11,23 @@ public struct RemoteOrder: Sendable, Hashable {
     private let longestFirst: [String]
     private let slots: [String: Int]
     private let letters: [String: String]
+    /// What each remote is on, or nil while that hasn't been read.
+    private let hosts: [String: RemoteHost]?
 
-    public init(_ names: some Sequence<String>) {
+    /// - Parameters:
+    ///   - names: The remotes' names, in any order.
+    ///   - hosts: What each remote is on, by its name, or nil while their
+    ///     addresses haven't been read.
+    public init(_ names: some Sequence<String>, hosts: [String: RemoteHost]? = nil) {
         let unique = Set(names)
+        // With no remotes there's nothing to mark, so reading their addresses
+        // leaves the order as it was, and no view draws again for it.
+        self.hosts = unique.isEmpty ? nil : hosts
         self.names = unique.sorted { first, second in
             if (first == "origin") != (second == "origin") { return first == "origin" }
             return first < second
         }
-        longestFirst = unique.sorted { $0.count > $1.count }
+        longestFirst = self.names.sorted { $0.count > $1.count }
         slots = Dictionary(uniqueKeysWithValues: self.names.enumerated().map { ($1, $0) })
         letters = unique.count > 1 ? Self.letters(of: unique.subtracting(["origin"]).sorted()) : [:]
     }
@@ -40,19 +49,26 @@ public struct RemoteOrder: Sendable, Hashable {
     ///
     /// - Parameters:
     ///   - configured: The names of the configured remotes.
+    ///   - hosts: What each remote is on, by its name, or nil while their
+    ///     addresses haven't been read.
     ///   - refs: Every ref, whose remote branches can name a remote that isn't
     ///     configured any more.
-    public init(configured: [String], refs: [Ref]) {
+    public init(configured: [String], hosts: [String: RemoteHost]? = nil, refs: [Ref]) {
         let longest = configured.sorted { $0.count > $1.count }
         let leftover = refs.lazy
             .filter { $0.kind == .remoteBranch }
             .map { RemoteDetails.remoteName(of: $0.shortName, amongLongestFirst: longest) }
-        self.init(configured + leftover)
+        self.init(configured + leftover, hosts: hosts)
     }
 
-    /// What follows a remote's cloud to say which remote it is: its first
+    /// What stands for a remote beside a branch's name.
+    public func mark(of remote: String) -> RemoteMark {
+        RemoteMark(host: hosts.map { $0[remote] ?? .unknown }, letters: letters(of: remote))
+    }
+
+    /// What follows a remote's mark to say which remote it is: its first
     /// letter, or a few when another remote starts with the same one. Nil for
-    /// origin, and for a repository's only remote, whose clouds are bare.
+    /// origin, and for a repository's only remote, whose marks are bare.
     public func letters(of remote: String) -> String? {
         letters[remote]
     }

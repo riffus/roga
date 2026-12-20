@@ -3,7 +3,8 @@ import GitCore
 
 /// A branch's row in the refs card, which stands for the branch here and for
 /// each remote's copy of it, or for a branch that only remotes have
-/// (decision 135). A copy shows as a cloud after the branch's counts.
+/// (decision 135). A copy shows as its remote's mark after the branch's counts
+/// (decision 201).
 struct BranchLine: ListedBranch, Hashable {
     /// The branch here, or nil for a branch only on remotes.
     var local: BranchDetails?
@@ -25,7 +26,7 @@ struct BranchLine: ListedBranch, Hashable {
     var tip: ObjectID? { local?.tip ?? copies.first?.branch?.tip }
     /// The name of the upstream on its remote, when it isn't the branch's own,
     /// as in `tm/fix-login` for a `fix-login` that tracks
-    /// `origin/tm/fix-login`, which shows after its clouds.
+    /// `origin/tm/fix-login`, which shows after its remotes' marks.
     var upstreamName: String? {
         guard let local, let upstream = copies.first(where: { $0.kind == .upstream }), upstream.shortName != local.shortName else { return nil }
         return upstream.shortName
@@ -128,19 +129,19 @@ struct BranchLine: ListedBranch, Hashable {
 }
 
 /// A remote's copy of a branch, which its row in the refs card stands for
-/// with a cloud (decision 135).
+/// with the remote's mark (decisions 135 and 201).
 struct RemoteCopy: Hashable {
     enum Kind: Hashable {
-        /// The branch here tracks it. Its cloud is filled.
+        /// The branch here tracks it. Its mark is in ink.
         case upstream
         /// In a jj workspace, the bookmark here tracks this copy as well as
         /// its upstream, on another remote, and counts only against the
-        /// upstream (decision 150). Its cloud is filled.
+        /// upstream (decision 150). Its mark is in ink.
         case alsoTracked
         /// The branch here tracked it, and the remote doesn't have it any
-        /// more. Its cloud is dashed.
+        /// more. A dashed ring stands for it.
         case gone
-        /// Nothing here tracks it. Its cloud is outlined.
+        /// Nothing here tracks it. Its mark is gray.
         case untracked
     }
 
@@ -157,7 +158,7 @@ struct RemoteCopy: Hashable {
         branch?.shortName ?? String(Ref.shortName(name).dropFirst(remote.count + 1))
     }
 
-    /// Its cloud's tooltip, after its name with its remote: whether the branch
+    /// Its mark's tooltip, after its name with its remote: whether the branch
     /// here tracks it and how far apart they are, or that nothing does, and
     /// when it last changed.
     ///

@@ -866,7 +866,7 @@ struct HistoryActionsTests {
         let row = try #require((0..<work.model.rowCount).first { work.model.commit(atRow: $0) == addNotes })
         let badge = try #require(work.model.rowContent(row).badges.first)
         #expect(work.model.rowContent(row).badges.count == 1)
-        #expect(badge.cloudRefs == [originFeature, "refs/remotes/upstream/feature"])
+        #expect(badge.remoteRefs == [originFeature, "refs/remotes/upstream/feature"])
         let entries = work.model.menuEntries(forRow: row, badge: badge) { _, _ in }
         #expect(titles(entries).first == "Check out from")
         #expect(!titles(entries).contains("Check out"))

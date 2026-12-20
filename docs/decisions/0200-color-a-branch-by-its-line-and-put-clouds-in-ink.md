@@ -1,6 +1,6 @@
 # 200. Color a branch by its line, and put clouds in ink
 
-Accepted on 2026-12-20. Partly supersedes [decision 134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md), which colored a branch and its clouds by remote. What its clouds say by being filled or outlined, the filled name in the refs card, and a remote's branch being gray all still hold.
+Accepted on 2026-12-20. Partly supersedes [decision 134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md), which colored a branch and its clouds by remote. What its clouds say by being filled or outlined, the filled name in the refs card, and a remote's branch being gray all still hold. [Decision 201](0201-show-a-remote-as-its-hosts-mark.md) puts the mark of each remote's host in place of its cloud, so only ink and gray say whether a branch here tracks the remote's, and no longer a fill and an outline.
 
 ## Context
 
@@ -30,7 +30,6 @@ Since [decision 199](0199-color-the-graphs-lines-by-branch.md), a line's color i
 - A branch's color can change when a branch beside it comes or goes, as its line's does.
 - `BranchTint` says which color a branch takes and whether it's faint. `RepositoryModel` works it out from the lanes and the refs for every view, so they can't disagree.
 - Each of the eight colors has a darker or lighter shade for names and for fills where the line's own doesn't read. A name is 4.5:1 at least on its badge and on its fill, faint ones included, because a name fades only as far as that allows. Lines, rings and clouds are 3:1 on a row and on a selected one. A faint icon is 3:1 on a row, but can be under that on a selected one, where the branch's name is beside it. Tests check each of these in both themes and appearances.
-- Each remote is still a cloud. The boards have its host's mark there, such as GitHub's, which is a step of its own.
 
 ## Alternatives considered
 

@@ -2,8 +2,9 @@
 // Turns the icons in docs/design/icons into custom SF Symbols (decision 24). An
 // icon there is a 24-by-24 SVG drawn with strokes, and a symbol has to be filled
 // outlines, so this draws each stroke's outline at three weights and three sizes,
-// from which the system works out the weights between them. It writes the asset
-// catalog and the enum that names its icons into RogaKit/Sources/IconUI.
+// from which the system works out the weights between them. A host's mark in hosts/
+// is filled already, so it's the same at every weight (decision 201). It writes the
+// asset catalog and the enum that names its icons into RogaKit/Sources/IconUI.
 //
 // Usage: Scripts/generate-icons.swift
 import CoreGraphics
@@ -33,6 +34,8 @@ let capHeight = 70.459
 let gridSize = 24.0
 
 typealias Element = (name: String, attributes: [String: String])
+/// What an icon is made of, and whether the file fills it rather than stroking it.
+typealias Drawing = (elements: [Element], isFilled: Bool)
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("\(message)\n".utf8))
@@ -45,23 +48,25 @@ func fail(_ message: String) -> Never {
 final class IconReader: NSObject, XMLParserDelegate {
     var elements: [Element] = []
     var viewBox: String?
+    var isFilled = false
 
     func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
         if name == "svg" {
             viewBox = attributes["viewBox"]
+            isFilled = attributes["fill"] == "currentColor"
         } else {
             elements.append((name, attributes))
         }
     }
 }
 
-func read(_ file: URL) -> [Element] {
+func read(_ file: URL) -> Drawing {
     guard let parser = XMLParser(contentsOf: file) else { fail("Can't read \(file.path).") }
     let reader = IconReader()
     parser.delegate = reader
     guard parser.parse() else { fail("Can't parse \(file.path): \(parser.parserError.map(String.init(describing:)) ?? "")") }
     guard reader.viewBox == "0 0 24 24" else { fail("\(file.path) isn't on a 24-by-24 grid.") }
-    return reader.elements
+    return (reader.elements, reader.isFilled)
 }
 
 // MARK: Geometry
@@ -220,13 +225,24 @@ func addPathData(to path: CGMutablePath, _ data: String, in file: String) {
     }
 }
 
-/// An icon's outline at a stroke width: what its strokes cover, plus the dots it fills.
-func outline(of elements: [Element], strokeWidth: Double, in file: String) -> CGPath {
+/// An icon's outline at a stroke width: what its strokes cover, plus the dots it
+/// fills. A filled icon has no strokes, so its outline is its paths as they are.
+func outline(of drawing: Drawing, strokeWidth: Double, in file: String) -> CGPath {
+    if drawing.isFilled {
+        let path = CGMutablePath()
+        for (name, attributes) in drawing.elements {
+            guard name == "path", attributes.keys.allSatisfy({ $0 == "d" }) else { fail("\(file) fills a \(name), which this doesn't know how to draw.") }
+            addPathData(to: path, attributes["d"] ?? "", in: file)
+            // SVG closes a path to fill it, and a symbol has to say so.
+            path.closeSubpath()
+        }
+        return path
+    }
     func value(_ attributes: [String: String], _ key: String, default fallback: Double = 0) -> Double {
         attributes[key].flatMap(Double.init) ?? fallback
     }
     let strokes = CGMutablePath(), filled = CGMutablePath()
-    for (name, attributes) in elements {
+    for (name, attributes) in drawing.elements {
         if let fill = attributes["fill"] {
             // A filled circle with a stroke around it is a disk. Stroking and filling
             // it separately would leave a hole at the thinnest weight.
@@ -306,7 +322,7 @@ func structure(of path: CGPath) -> [Int32] {
 let guideStyle = "style=\"fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;\""
 
 /// The symbol, and whether its weights can blend.
-func symbol(from elements: [Element], in file: String) -> (svg: String, canBlend: Bool) {
+func symbol(from drawing: Drawing, in file: String) -> (svg: String, canBlend: Bool) {
     var guides = "", glyphs = ""
     var structures = Set<[Int32]>()
     for size in sizes {
@@ -317,7 +333,7 @@ func symbol(from elements: [Element], in file: String) -> (svg: String, canBlend
         let width = gridSize * size.scale
         var placement = CGAffineTransform(a: size.scale, b: 0, c: 0, d: size.scale, tx: 0, ty: -capHeight / 2 - gridSize / 2 * size.scale)
         for weight in weights {
-            guard let placed = outline(of: elements, strokeWidth: weight.strokeWidth, in: file).copy(using: &placement) else { fail("Can't place \(file).") }
+            guard let placed = outline(of: drawing, strokeWidth: weight.strokeWidth, in: file).copy(using: &placement) else { fail("Can't place \(file).") }
             structures.insert(structure(of: placed))
             let right = weight.column + width
             guides += "<line id=\"left-margin-\(weight.name)-\(size.name)\" \(guideStyle) x1=\"\(format(weight.column))\" x2=\"\(format(weight.column))\" y1=\"\(format(size.baseline - 100))\" y2=\"\(format(size.baseline + 20))\"/>\n"
@@ -354,7 +370,7 @@ func caseName(_ name: String) -> String {
 
 let fileManager = FileManager.default
 var files: [String: URL] = [:]
-for folder in ["lucide", "roga"] {
+for folder in ["lucide", "roga", "hosts"] {
     let url = sources.appendingPathComponent(folder)
     for file in try fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) where file.pathExtension == "svg" {
         let name = file.deletingPathExtension().lastPathComponent
