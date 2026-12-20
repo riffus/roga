@@ -657,15 +657,23 @@ public final class RepositoryList {
     /// and counts the files of any worktree that's new or whose branch or commit
     /// moved, since what's staged compares with that commit, and a commit
     /// doesn't always write the index.
+    ///
+    /// Refreshes can overlap, as when a change on disk is heard while another
+    /// follows a deletion. One that listed the worktrees before the list
+    /// that's shown leaves that as it is, or it would put back what has gone
+    /// since.
     private func refresh(_ repository: ListedRepository, git: Git, for request: LookRequest = .everything) async {
         switch repository.state {
         case .opening:
             break
         case .open(let session):
             do {
+                let listing = repository.startListing()
                 let worktrees = try await session.worktrees()
                 var request = request
-                if worktrees != repository.worktrees {
+                if !repository.finishListing(listing) {
+                    // The list that's shown is newer, and is being watched.
+                } else if worktrees != repository.worktrees {
                     let before = Dictionary(repository.worktrees.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
                     let moved = worktrees.filter { worktree in
                         guard let old = before[worktree.path] else { return true }
@@ -1077,12 +1085,13 @@ public final class RepositoryList {
                 // fails they're no worse off.
                 try? await session.repairWorktrees()
             }
+            let listing = repository.startListing()
             let worktrees = try await session.worktrees()
             guard allRepositories.contains(where: { $0 === repository }) else {
                 await session.close()
                 return
             }
-            repository.worktrees = worktrees
+            if repository.finishListing(listing) { repository.worktrees = worktrees }
             repository.state = .open(session)
             listen(to: session, for: repository)
             if location.commonDirectory != repository.path || repository.bookmark == nil {
@@ -1212,6 +1221,10 @@ public final class ListedRepository: Identifiable {
     /// The number of the latest change on disk to each worktree's uncommitted
     /// files, by its folder, for a window that shows it to look again.
     fileprivate(set) var fileChanges: [String: Int] = [:]
+    /// How many times git was asked for its worktrees.
+    @ObservationIgnored private var listingsStarted = 0
+    /// Which of those times `worktrees` is from.
+    @ObservationIgnored private var listingShown = 0
     /// The look at its worktrees that's running.
     @ObservationIgnored fileprivate var look: Task<Void, Never>?
     /// What the next look reads, once the running one is done.
@@ -1249,6 +1262,20 @@ public final class ListedRepository: Identifiable {
         self.upstreams = upstreams
         self.aheadOfMain = aheadOfMain
         self.deletingWorktrees = deletingWorktrees
+    }
+
+    /// Numbers a listing of its worktrees that's about to start.
+    fileprivate func startListing() -> Int {
+        listingsStarted += 1
+        return listingsStarted
+    }
+
+    /// Says whether a listing that git has finished should show, which it should
+    /// unless one that started after it already does.
+    fileprivate func finishListing(_ listing: Int) -> Bool {
+        guard listing > listingShown else { return false }
+        listingShown = listing
+        return true
     }
 
     /// What Roga calls the repository: the name the person gave it, or else

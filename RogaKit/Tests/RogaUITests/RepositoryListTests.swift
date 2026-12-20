@@ -286,6 +286,62 @@ struct RepositoryListTests {
         log.entries.filter { $0.arguments.contains("status") }
     }
 
+    /// A git that holds back one listing of the worktrees: the next one once
+    /// `hold` is in the test's folder. It reads them at once, makes `read`, and
+    /// prints what it read only when there's a `release`.
+    func gitHoldingBackAListing() async throws -> Git {
+        var installation = try await TestGit.installation()
+        let script = folder + "/holding-git"
+        try """
+        #!/bin/sh
+        case " $* " in *" worktree list "*)
+            if mv "\(folder)/hold" "\(folder)/held" 2>/dev/null; then
+                "\(installation.executable)" "$@" > "\(folder)/listing"
+                touch "\(folder)/read"
+                while [ ! -e "\(folder)/release" ]; do sleep 0.02; done
+                exec cat "\(folder)/listing"
+            fi ;;
+        esac
+        exec "\(installation.executable)" "$@"
+        """.write(toFile: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+        installation.executable = script
+        return Git(installation: installation, log: CommandLog(), environment: TestGit.isolatedEnvironment)
+    }
+
+    /// Two looks at a repository's worktrees can overlap, as when one hears of a
+    /// change on disk while another follows a deletion. The one that read them
+    /// first can finish last, and mustn't put back what has gone since.
+    @Test func anOlderListingDoesntBringBackADeletedWorktree() async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"), into: folder)
+        let notes = folder + "/notes"
+        try await runGit("worktree", "add", "--quiet", notes, "feature", in: repository)
+        let list = RepositoryList(store: store)
+        await list.connect(git: try await gitHoldingBackAListing())
+        _ = try await list.add(folder: repository)
+        let listed = try #require(list.repositories.first)
+        await list.refresh()
+        #expect(listed.worktrees.count == 2)
+
+        let files = FileManager.default
+        files.createFile(atPath: folder + "/hold", contents: nil)
+        let older = Task { await list.refresh(repositoryAt: listed.path) }
+        while !files.fileExists(atPath: folder + "/read") { try await Task.sleep(for: .milliseconds(10)) }
+
+        try await runGit("worktree", "remove", notes, in: repository)
+        await list.refresh(repositoryAt: listed.path)
+        #expect(listed.worktrees.count == 1)
+
+        files.createFile(atPath: folder + "/release", contents: nil)
+        await older.value
+        #expect(listed.worktrees.count == 1)
+
+        // A listing that starts after that still counts.
+        try await runGit("worktree", "add", "--quiet", notes, "feature", in: repository)
+        await list.refresh(repositoryAt: listed.path)
+        #expect(listed.worktrees.count == 2)
+    }
+
     @Test func aChangeSomeoneMadeDoesntWaitForTheCounts() async throws {
         let repository = try await copyRepository(try await Fixture.repository("basic"), into: folder)
         let list = RepositoryList(store: store)
