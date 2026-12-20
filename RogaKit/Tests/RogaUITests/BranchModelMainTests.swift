@@ -1,7 +1,10 @@
+import CommitGraph
 import Foundation
 import GitCore
+import HistoryUI
 import RepositoryEngine
 import Testing
+import ThemeUI
 @testable import RogaUI
 
 /// What the line under the branch's name says about its upstream, and what its
@@ -47,6 +50,49 @@ extension BranchModelTests {
         #expect(model.branch.upstreamLine() == "up to date with origin")
     }
 
+    /// A branch has its line's color on its badge, around its dot, in the refs
+    /// card and in the title row, and it's faint until a remote has it
+    /// (decision 200).
+    @Test func aBranchIsItsLinesColorWhereverItShows() async throws {
+        let clones = try await clones()
+        try await git("switch", "--quiet", "--create", "agent/fix", in: clones.work)
+        try await commit("One", in: clones.work, file: "one.txt", text: "1\n")
+        var model = try await measuredModel(clones)
+
+        func row(of branch: String) throws -> (line: Int, badge: CommitRowContent.Badge) {
+            for row in 0..<model.rowCount {
+                let content = model.rowContent(row)
+                if let badge = content.badges.first(where: { $0.refName == branch }) {
+                    return (try #require(content.lanes).color, badge)
+                }
+            }
+            throw CocoaError(.fileNoSuchFile)
+        }
+        func tip(of branch: String) throws -> ObjectID {
+            try #require(model.history?.refs.refs.first { $0.name == branch }).peeled
+        }
+
+        let main = try row(of: "refs/heads/main")
+        #expect(main.line == LaneLayout.mainColor)
+        #expect(main.badge.tint == BranchTint(lane: LaneLayout.mainColor))
+        let fix = try row(of: "refs/heads/agent/fix")
+        #expect(fix.line != LaneLayout.mainColor)
+        #expect(fix.badge.tint == BranchTint(lane: fix.line, isFaint: true))
+        #expect(model.currentBranchTint == fix.badge.tint)
+        #expect(try model.tint(ofBranch: "refs/heads/agent/fix", at: tip(of: "refs/heads/agent/fix")) == fix.badge.tint)
+
+        // Its line stays the same color once it's pushed.
+        try await git("push", "--quiet", "--set-upstream", "origin", "HEAD", in: clones.work)
+        model = try await measuredModel(clones)
+        #expect(try row(of: "refs/heads/agent/fix").badge.tint == BranchTint(lane: fix.line))
+        #expect(model.currentBranchTint == BranchTint(lane: fix.line))
+
+        // Off any branch, the title row's icon is gray.
+        try await git("switch", "--quiet", "--detach", in: clones.work)
+        model = try await measuredModel(clones)
+        #expect(model.currentBranchTint == .gray)
+    }
+
     /// A branch that has another name on the remote names the whole upstream.
     @Test func aRenamedBranchsLineNamesItsWholeUpstream() async throws {
         let clones = try await clones()
@@ -82,7 +128,7 @@ extension BranchModelTests {
         try await git("fetch", "--quiet", "backup", in: clones.work)
         var model = try await measuredModel(clones)
         #expect(model.branch.upstreamLine() == "up to date with origin and backup")
-        #expect(model.branch.upstreamLinePieces().last == .remote(name: "backup", slot: 1, isTracked: false))
+        #expect(model.branch.upstreamLinePieces().last == .remote(name: "backup", isTracked: false))
 
         try await commit("Mine", in: clones.work, file: "mine.txt", text: "1\n")
         model = try await measuredModel(clones)

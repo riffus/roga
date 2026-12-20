@@ -6,7 +6,7 @@ Accepted on 2026-12-20. Partly supersedes [decision 42](0042-run-each-line-down-
 
 A lane took its column's color when it started, so a line's color said where it was drawn and nothing about which branch it was. A branch made from `main` and not merged yet went on up `main`'s column, so the two were one pink line with nothing to show where the branch began. `main` itself was pink when its line started in the first column, and sky when a newer commit on another branch took that column.
 
-Every branch on one remote has the same color on its badge ([decision 134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md)), so with one remote nearly every badge is sky, whatever color its line is. The plan is to show a remote by its host's mark instead, and to give a badge its line's color. The boards are in [docs/design/host-marks](../design/host-marks/README.md). That only works if a line's color belongs to a branch, so the lines come first.
+Every branch on one remote has the same color on its badge ([decision 134](0134-color-a-branch-by-the-remote-its-upstream-is-on.md)), so with one remote nearly every badge is sky, whatever color its line is. The plan is to show a remote by its host's mark instead, and to give a badge its line's color. The boards are in [docs/design/host-marks](../design/host-marks/README.md). That only works if a line's color belongs to a branch, so the lines come first, and the badges follow in [decision 200](0200-color-a-branch-by-its-line-and-put-clouds-in-ink.md).
 
 Decision 42 left this out because it meant deciding which line a branch is when several lead to it. Roga already decides that for the default branch elsewhere: it's the one the remote's `HEAD` names, and the commits that say where it is are its own newest, its upstream's and the remote's.
 
@@ -32,7 +32,6 @@ Which branch is checked out changes no colors, because history stays as it is wh
 
 - A branch made from `main` changes color where it leaves it, even when it goes on in the same column.
 - A branch keeps its color from one launch to the next, and usually when other branches come and go. It can change when a branch beside it picked the same one.
-- A badge doesn't have its line's color yet. Until it does, a sky badge can sit on a line of any color, as it could before.
 - The color a name picks comes from a hash that Roga works out itself (FNV-1a), because Swift's own gives a different answer in every launch.
 - `LaneLayout` takes the branches when it's made, and history is loaded again whenever a ref moves, so lanes never have the colors of refs that have changed.
 - On a generated history of 800,000 commits with 3,000 branches, the first screen and the rest took as long to load as before, about 0.1 and 0.4 seconds.

@@ -92,18 +92,21 @@ enum ThemeSample {
         let minutesAgo: Int
         var subject = ""
         var badges: [CommitRowContent.Badge] = []
+        /// Whether no remote has its branch, which is then faint.
+        var isOnlyHere = false
     }
 
     /// A branch someone is on, one commit past `main`, which has two merges in
-    /// it, with another local branch above and one that's only on the remote
-    /// below. Laid out, that's four lanes side by side within six rows, the
-    /// current branch's badge and ring, another branch's name, and a remote's and
-    /// a tag's gray. The last commit is what the lines run down to, below what shows.
+    /// it, with another local branch above that no remote has, and one that's
+    /// only on the remote below. Laid out, that's four lanes side by side within
+    /// six rows, the current branch's badge and ring, the faint badge of a
+    /// branch that's only here, and a remote's and a tag's gray. The last commit is what the lines run down to, below what shows.
     static let commits = [
         Commit(
             id: "5d81f0c3", parents: ["1c0be7a4"], minutesAgo: 12,
             subject: "Show what an agent is waiting for",
-            badges: [.init(title: "agent-hooks", kind: .branch, refName: "refs/heads/agent-hooks")]
+            badges: [.init(title: "agent-hooks", kind: .branch, refName: "refs/heads/agent-hooks")],
+            isOnlyHere: true
         ),
         Commit(
             id: "e47a92b6", parents: ["9b3c5e18"], minutesAgo: 47,
@@ -170,9 +173,14 @@ enum ThemeSample {
         try lanes.append(ordered, isComplete: true)
         return ordered.prefix(shownRows).enumerated().compactMap { row, position in
             guard let commit = byPosition[position] else { return nil }
+            let badges = commit.badges.map { badge in
+                var badge = badge
+                if badge.isLocalBranch { badge.tint = BranchTint(lane: lanes.color(of: position), isFaint: commit.isOnlyHere) }
+                return badge
+            }
             return CommitRowContent(
                 shortID: commit.id,
-                badges: commit.badges,
+                badges: badges,
                 subject: commit.subject,
                 date: RepositoryModel.format(time(commit), now: now),
                 lanes: lanes.row(row)

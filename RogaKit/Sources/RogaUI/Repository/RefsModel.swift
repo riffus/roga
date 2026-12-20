@@ -99,8 +99,9 @@ final class RefsModel {
     }
 
     private(set) var content = Content.loading
-    /// The order the remotes take colors in, as history has it, from every
-    /// remote rather than the ones the filter leaves (decision 134).
+    /// The order the remotes come in, as history has it, from every remote
+    /// rather than the ones the filter leaves, so that filtering doesn't change
+    /// the letters after their clouds.
     private(set) var remoteOrder = RemoteOrder([String]())
     /// The worktree's submodules, from A to Z by path (decision 75). They're
     /// read apart from the refs, because they're the worktree's rather than the
@@ -206,19 +207,6 @@ final class RefsModel {
             picked = picked.intersection(names)
             if picked.count < 2 { picked = [] }
         }
-    }
-
-    /// The slot of the remote whose color a local branch takes: its
-    /// upstream's, while the remote still has it, or nil, which is gray, for a
-    /// branch without one (decision 134).
-    static func slot(of branch: BranchDetails, in order: RemoteOrder) -> Int? {
-        branch.upstream.flatMap(order.slot(ofRemoteBranch:))
-    }
-
-    /// The slot of the remote whose color a local branch takes, in the order
-    /// the card's remotes have.
-    func slot(of branch: BranchDetails) -> Int? {
-        Self.slot(of: branch, in: remoteOrder)
     }
 
     /// The full names of the merged branches that no worktree has, which the
@@ -669,7 +657,7 @@ extension BranchDetails {
     /// What a branch's row says after its name (decision 119).
     enum RowState: Equatable {
         /// The branch checked out here, which says nothing after its name: the
-        /// name itself is filled, as its badge in history is (decision 134), and
+        /// name itself is filled, as its badge in history is, and
         /// the title row has its counts.
         case checkedOut
         /// Commits to pull from its upstream and commits to push to it, in

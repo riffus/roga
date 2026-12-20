@@ -1360,7 +1360,6 @@ struct RowBadgeTests {
                 ref("refs/remotes/upstream/tm/fix"),
             ],
             currentBranch: nil,
-            remoteBranches: ["refs/remotes/origin/tm/fix", "refs/remotes/upstream/tm/fix"],
             tracked: ["refs/remotes/origin/tm/fix"]
         )
         #expect(badges.map(\.title) == ["fix", "origin/tm/fix"])
@@ -1372,26 +1371,36 @@ struct RowBadgeTests {
         #expect(titles(ref("refs/heads/main", upstream: "refs/remotes/origin/main"), ref("refs/remotes/origin/main"), ref("refs/tags/v1.0")) == ["main", "v1.0"])
     }
 
-    /// A branch's badge says which remote branch it tracks wherever that is, so
-    /// that it takes its remote's color, and a remote's branch says whether a
-    /// branch here tracks it, which fills its cloud (decision 134).
-    @Test func aBadgeSaysWhatItTracksAndWhetherItsTracked() {
+    /// A remote's branch says whether a branch here tracks it, which fills its
+    /// cloud.
+    @Test func aRemotesBranchSaysWhetherItsTracked() {
         let badges = RepositoryModel.badges(
             for: [
                 ref("refs/heads/main", upstream: "refs/remotes/origin/main"),
-                ref("refs/heads/gone", upstream: "refs/remotes/origin/gone"),
-                ref("refs/heads/local", upstream: "refs/heads/main"),
                 ref("refs/remotes/upstream/fix"),
                 ref("refs/remotes/upstream/old"),
             ],
             currentBranch: nil,
-            remoteBranches: ["refs/remotes/origin/main", "refs/remotes/upstream/fix", "refs/remotes/upstream/old"],
             tracked: ["refs/remotes/origin/main", "refs/remotes/upstream/fix"]
         )
-        #expect(badges.map(\.title) == ["main", "gone", "local", "upstream/fix", "upstream/old"])
-        // main's upstream is on another commit, but its badge still takes its
-        // color. An upstream that's gone, or a branch here, gives none.
-        #expect(badges.map(\.tracks) == ["refs/remotes/origin/main", nil, nil, nil, nil])
-        #expect(badges.map(\.tracked) == [[], [], [], ["refs/remotes/upstream/fix"], []])
+        #expect(badges.map(\.title) == ["main", "upstream/fix", "upstream/old"])
+        #expect(badges.map(\.tracked) == [[], ["refs/remotes/upstream/fix"], []])
+    }
+
+    /// A branch is only here when it tracks no remote's branch that exists and
+    /// no remote's branch has its name (decision 200).
+    @Test func aBranchIsOnlyHereWhileNoRemoteHasIt() {
+        let local = [
+            ref("refs/heads/main", upstream: "refs/remotes/origin/main"),
+            ref("refs/heads/renamed", upstream: "refs/remotes/origin/fix"),
+            ref("refs/heads/copied"),
+            ref("refs/heads/gone", upstream: "refs/remotes/origin/gone"),
+            ref("refs/heads/stacked", upstream: "refs/heads/main"),
+            ref("refs/heads/new"),
+        ]
+        let remote = ["origin/main", "origin/fix", "upstream/copied"].map { ref("refs/remotes/" + $0) }
+        #expect(RepositoryModel.branchesOnlyHere(local + remote) == ["refs/heads/gone", "refs/heads/stacked", "refs/heads/new"])
+        // With nothing on any remote, every branch would be faint.
+        #expect(RepositoryModel.branchesOnlyHere(local).isEmpty)
     }
 }

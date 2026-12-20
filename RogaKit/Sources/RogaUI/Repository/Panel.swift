@@ -67,24 +67,29 @@ enum Palette {
     // The color theme's colors (decision 71). Each reads the theme as a view's
     // body asks for it, so the view draws again when the theme changes.
 
-    /// A remote's colors, which its branches and the local branches that track
-    /// them take, as their badges in history do (decision 134).
-    struct Remote {
-        /// Icons, clouds and what lights up with a branch.
-        let mark: Color
-        /// The filled name of the branch checked out here.
+    /// What a branch is drawn in, as its badge in history is (decision 200).
+    struct Branch {
+        /// The fill of its name while it's checked out here, and the text on it.
         let fill: Color
+        let onFill: Color
     }
 
-    /// The colors of the remote in a slot of `RemoteOrder`, or gray for nil,
-    /// which is no remote (decision 134).
-    static func remote(_ slot: Int?) -> Remote {
-        let color = ColorTheme.observed.colors.remote(slot)
-        return Remote(mark: Color(nsColor: color.mark.color), fill: Color(nsColor: color.fill.color))
+    static func branch(_ tint: BranchTint) -> Branch {
+        let color = ColorTheme.observed.colors.branch(tint)
+        return Branch(fill: Color(nsColor: color.fill.color), onFill: Color(nsColor: color.onFill.color))
     }
 
-    /// Text on the filled name of the branch checked out here.
-    static var onCurrent: Color { themed(\.onCurrent) }
+    /// A branch's icon, in its line's color, or in the gray of the icons around
+    /// it when it has none.
+    static func icon(_ tint: BranchTint) -> Color {
+        tint.lane == nil ? .secondary : Color(nsColor: ColorTheme.observed.colors.branch(tint).mark.color)
+    }
+
+    /// A remote's cloud, as it is on a badge in history.
+    static func cloud(isTracked: Bool) -> Color {
+        Color(nsColor: GitColors.cloud(isTracked: isTracked))
+    }
+
     /// What was added, and commits ahead of the upstream.
     static var green: Color { themed(\.added) }
     /// What was removed, and commits behind the upstream.

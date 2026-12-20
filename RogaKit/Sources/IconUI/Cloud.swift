@@ -1,8 +1,8 @@
 import CoreGraphics
 import SwiftUI
 
-/// Lucide's cloud as a path of its own, which can be filled as well as stroked
-/// (decision 134). A remote's cloud is filled where a branch here tracks the
+/// Lucide's cloud as a path of its own, which can be filled as well as
+/// stroked. A remote's cloud is filled where a branch here tracks the
 /// remote's branch and outlined where nothing does, and a symbol can only be
 /// drawn as it was made, so `Icon.remote` stays for the cloud that stands for
 /// a remote in a command or a menu.

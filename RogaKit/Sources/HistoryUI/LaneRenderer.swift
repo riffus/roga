@@ -1,5 +1,6 @@
 import AppKit
 import CommitGraph
+import ThemeUI
 
 /// Draws the graph in one row of the commit list: the lines that pass
 /// through it and the commit's dot.
@@ -68,8 +69,8 @@ enum LaneRenderer {
     ///   - isCurrent: Whether a larger ring goes around the dot, for the commit
     ///     `HEAD` is on. Lines stop at the ring, which leaves a gap around the
     ///     dot.
-    ///   - ringColor: The ring's color, which is the current branch's badge's:
-    ///     its upstream's remote's, or gray (decision 134).
+    ///   - ringColor: The ring's color, which is the current branch's, or gray
+    ///     for a detached `HEAD` (decision 200).
     ///   - isFaded: Whether the dot is faded, for a commit the checked-out branch
     ///     is missing. Lines that aren't faded stop at its edge, so that they
     ///     don't show through it. Each line says whether it's faded itself.
@@ -81,7 +82,7 @@ enum LaneRenderer {
         height: CGFloat,
         dot look: Dot = .filled,
         isCurrent: Bool = false,
-        ringColor: NSColor = GitColors.remote(nil).mark,
+        ringColor: NSColor = GitColors.branch(.gray).mark,
         isFaded: Bool = false,
         isImmutable: Bool = false,
         conflict: ConflictMark? = nil

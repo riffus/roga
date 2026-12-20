@@ -1,7 +1,8 @@
 import Testing
 @testable import GitCore
 
-/// The order a repository's remotes take colors in (decision 134).
+/// The order a repository's remotes come in, and the letters that tell them
+/// apart (decision 200).
 struct RemoteOrderTests {
     let commit = ObjectID(hex: "da9ff97390adfc8a4a4b4c0f0a1481c9084145d5")!
 
@@ -11,7 +12,7 @@ struct RemoteOrderTests {
         #expect(order.slot(of: "origin") == 0)
         #expect(order.slot(of: "upstream") == 2)
         #expect(order.slot(of: "fork") == nil)
-        // Without origin, the first from A to Z has origin's color.
+        // Without origin, the first from A to Z comes first.
         #expect(RemoteOrder(["upstream", "backup"]).names == ["backup", "upstream"])
     }
 
@@ -26,9 +27,9 @@ struct RemoteOrderTests {
         #expect(order.slot(ofRemoteBranch: "refs/remotes/gone/fix") == nil)
     }
 
-    /// A remote that was removed but has branches left takes a color too, as
+    /// A remote that was removed but has branches left is in the order too, as
     /// the refs card lists it.
-    @Test func aRemoteWithBranchesLeftTakesAColor() {
+    @Test func aRemoteWithBranchesLeftIsInTheOrder() {
         let refs = [
             Ref(name: "refs/heads/main", target: commit, upstream: "refs/remotes/origin/main"),
             Ref(name: "refs/remotes/origin/main", target: commit),
@@ -40,17 +41,20 @@ struct RemoteOrderTests {
         #expect(RemoteOrder(configured: [], refs: refs).names == ["origin", "old"])
     }
 
-    /// Past the last color, remotes go round again, and a remote that shares
-    /// its color with another has to name itself.
-    @Test func saysWhenRemotesShareAColor() {
-        let five = RemoteOrder(["origin", "a", "b", "c", "d"])
-        #expect(!(0..<5).contains { five.sharesColor($0, among: 5) })
-        let seven = RemoteOrder(["origin", "a", "b", "c", "d", "e", "f"])
-        // origin and e share the first color, and a and f the second.
-        #expect(seven.sharesColor(0, among: 5))
-        #expect(seven.sharesColor(1, among: 5))
-        #expect(!seven.sharesColor(2, among: 5))
-        #expect(seven.sharesColor(5, among: 5))
-        #expect(seven.sharesColor(6, among: 5))
+    /// Every remote but origin has its first letter, or as many as it takes to
+    /// tell it from another that starts the same.
+    @Test func aRemoteHasTheFewestLettersThatSayWhichItIs() {
+        func letters(_ names: [String]) -> [String?] {
+            names.map(RemoteOrder(names).letters(of:))
+        }
+        #expect(letters(["origin", "upstream"]) == [nil, "u"])
+        // origin has none, so another remote's o is enough.
+        #expect(letters(["origin", "ours"]) == [nil, "o"])
+        #expect(letters(["origin", "backup", "build", "upstream"]) == [nil, "ba", "bu", "u"])
+        // One whose whole name starts another's has all of it.
+        #expect(letters(["team", "team-old"]) == ["team", "team-"])
+        // The only remote has nothing to be told apart from.
+        #expect(letters(["upstream"]) == [nil])
+        #expect(RemoteOrder(["origin"]).letters(of: "gone") == nil)
     }
 }

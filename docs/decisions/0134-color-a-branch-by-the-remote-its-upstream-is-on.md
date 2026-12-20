@@ -1,6 +1,6 @@
 # 134. Color a branch by the remote its upstream is on
 
-Accepted on 2026-12-05. This changes the colors that [decision 27](0027-give-the-graph-and-branches-monokais-colors.md) gave branches, the clouds of [decision 35](0035-one-cloud-for-each-remote-on-a-badge.md), and how [decision 119](0119-branches-on-one-line-and-what-the-pointer-lights-up.md) marks the branch checked out here in the refs panel. The options were drawn on the Local and remote page of the design canvas, and [`docs/design/local-and-remote/`](../design/local-and-remote/README.md) has the script that draws them.
+Accepted on 2026-12-05. Partly superseded by [decision 200](0200-color-a-branch-by-its-line-and-put-clouds-in-ink.md), which gives a branch the color of its line in the graph and puts clouds in ink. What a filled or outlined cloud says, and where a branch is gray or filled, still holds, except that a branch with no upstream is no longer gray. This changes the colors that [decision 27](0027-give-the-graph-and-branches-monokais-colors.md) gave branches, the clouds of [decision 35](0035-one-cloud-for-each-remote-on-a-badge.md), and how [decision 119](0119-branches-on-one-line-and-what-the-pointer-lights-up.md) marks the branch checked out here in the refs panel. The options were drawn on the Local and remote page of the design canvas, and [`docs/design/local-and-remote/`](../design/local-and-remote/README.md) has the script that draws them.
 
 ## Context
 

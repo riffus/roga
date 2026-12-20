@@ -3,6 +3,7 @@ import GitCore
 import IconUI
 import MenuUI
 import SwiftUI
+import ThemeUI
 
 /// The card that the branch's name opens, which lists the repository's
 /// worktrees, branches, stashes and tags, and the worktree's submodules
@@ -100,7 +101,7 @@ struct RefsCard: View {
                         .frame(height: min(listHeight, listRoom))
                     line
                     if showsCheckoutRow {
-                        CheckoutRow(branch: model.branch, worktree: worktree, jj: model.jjBranchLine) { showsCheckout = true }
+                        CheckoutRow(branch: model.branch, worktree: worktree, jj: model.jjBranchLine, tint: model.currentBranchTint) { showsCheckout = true }
                             .frame(height: Self.checkoutHeight)
                         line
                     }
@@ -454,12 +455,11 @@ struct RefsCard: View {
     private func worktreeRow(_ row: ListedWorktree) -> some View {
         let facts = row.worktree.facts
         let isShown = row.id == model.worktree
-        let slot = row.line?.local.flatMap { refs.slot(of: $0) }
         return WorktreeRefRow(
             row: row,
             isShown: isShown,
             isSelected: refs.selectedRef == row.id,
-            slot: slot,
+            tint: row.line?.local.map { model.tint(ofBranch: $0.name, at: $0.tip) } ?? .gray,
             help: WorktreeMenu.help(for: facts, index: row.worktree.index),
             menu: closing(worktreeMenu(row, isShown: isShown)),
             animation: HouseWindowAnimation.forRepository(folderName, on: .now),
@@ -544,10 +544,10 @@ struct RefsCard: View {
     }
 
     /// A local branch, on one line (decision 119). Its icon says where it's
-    /// checked out, with the icon of a worktree that has it, and which remote
-    /// it tracks, in that remote's color, or gray without an upstream (decision
-    /// 134). The branch checked out here has its name filled in that color, as
-    /// its badge in history is. What it says after its name is in
+    /// checked out, with the icon of a worktree that has it, in the color of its
+    /// line in history, or a faint version of it while no remote has the branch
+    /// (decision 200). The branch checked out here has its name filled in that
+    /// color, as its badge in history is. What it says after its name is in
     /// `BranchDetails.RowState`, then a cloud for each remote's copy of it
     /// (decision 135), and the rest is in its tooltip.
     ///
@@ -559,12 +559,12 @@ struct RefsCard: View {
         let isPicked = refs.picked.contains(branch.name)
         let icon: Icon = if otherWorktree == nil { .branch(isJJ: model.isJJWorkspace) } else if branch.isWorktreeLocked { .lock } else { .worktree }
         let details = branch.details(isCurrent: isCurrent, isJJ: model.isJJWorkspace) + line.untrackedCopiesDetails
-        let slot = refs.slot(of: branch)
+        let tint = model.tint(ofBranch: branch.name, at: branch.tip)
         return RefRow(
             icon: icon,
-            imageColor: slot == nil ? .secondary : Palette.remote(slot).mark,
+            imageColor: Palette.icon(tint),
             title: title,
-            titleFill: isCurrent ? Palette.remote(slot).fill : nil,
+            titleColors: isCurrent ? Palette.branch(tint) : nil,
             help: ([branch.shortName] + details).joined(separator: "\n"),
             accessibilityDetails: details.joined(separator: ", "),
             menu: closing(isPicked ? pickedMenu(in: lists) : branchMenu(branch, copies: line.copies, isCurrent: isCurrent, otherWorktree: otherWorktree)),
@@ -963,6 +963,8 @@ private struct CheckoutRow: View {
     let branch: BranchModel
     let worktree: Worktree
     let jj: JJBranchLine?
+    /// The color of the branch, as its row above has it (decision 200).
+    let tint: BranchTint
     let open: () -> Void
     @State private var isHovering = false
 
@@ -971,7 +973,7 @@ private struct CheckoutRow: View {
             HStack(spacing: 8) {
                 (jj == nil ? Icon.branch : Icon.workingCopy).image
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.icon(jj == nil ? tint : .gray))
                     .frame(width: RefIcon.width)
                     .accessibilityHidden(true)
                 Text(jj == nil ? worktree.title : "Working copy")
@@ -1244,8 +1246,8 @@ private struct WorktreeRefRow<Clouds: View>: View {
     /// Whether it's the worktree the window shows.
     let isShown: Bool
     let isSelected: Bool
-    /// The slot of the remote whose color its branch takes (decision 134).
-    let slot: Int?
+    /// The color of its branch (decision 200).
+    let tint: BranchTint
     let help: String
     let menu: [RefMenu.Entry]
     let animation: HouseWindowAnimation
@@ -1311,13 +1313,13 @@ private struct WorktreeRefRow<Clouds: View>: View {
             let worktree = facts.worktree
             (worktree.isLocked ? Icon.lock : .worktree(isJJ: worktree.jjWorkspace != nil, isMain: worktree.isMain)).image
                 .font(.system(size: RefIcon.size))
-                .foregroundStyle(slot == nil ? Color.secondary : Palette.remote(slot).mark)
+                .foregroundStyle(Palette.icon(tint))
         }
     }
 
     @ViewBuilder private var name: some View {
         if isShown {
-            CurrentRefName(title: facts.worktree.title, fill: Palette.remote(slot).fill)
+            CurrentRefName(title: facts.worktree.title, colors: Palette.branch(tint))
         } else {
             FadingText(facts.worktree.title)
                 .font(.system(size: 13))
@@ -1354,23 +1356,23 @@ private struct WorktreeRefRow<Clouds: View>: View {
     }
 }
 
-/// The name of what's checked out here, filled in its remote's color as its
-/// badge in history is (decision 134). It's cut short rather than faded, since a
+/// The name of what's checked out here, filled in its branch's color as its
+/// badge in history is (decision 200). It's cut short rather than faded, since a
 /// fade would show in the fill. It keeps the other names' weight, since the fill
 /// sets it apart and a heavier name looked bigger (decision 137).
 private struct CurrentRefName: View {
     let title: String
-    let fill: Color
+    let colors: Palette.Branch
 
     var body: some View {
         Text(title)
             .font(.system(size: 13))
-            .foregroundStyle(Palette.onCurrent)
+            .foregroundStyle(colors.onFill)
             .lineLimit(1)
             .truncationMode(.tail)
             .padding(.horizontal, 7)
             .frame(height: 20)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(colors.fill))
             // The fill reaches back toward the icon, so that the name stays
             // where the other names are.
             .padding(.leading, -3)
@@ -1386,9 +1388,9 @@ private struct RefRow<Trailing: View>: View {
     var isIconDashed = false
     var imageColor = Color.secondary
     let title: String
-    /// The color its title is filled with, as a badge is, for the branch
-    /// checked out here (decision 134).
-    var titleFill: Color?
+    /// What its title is filled with, as a badge is, for the branch checked out
+    /// here.
+    var titleColors: Palette.Branch?
     var subtitle: String?
     /// What follows the title on its line, in gray, such as a tag's subject.
     /// It gives way before the title and fades out where the row ends.
@@ -1443,8 +1445,8 @@ private struct RefRow<Trailing: View>: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    if let titleFill {
-                        CurrentRefName(title: title, fill: titleFill)
+                    if let titleColors {
+                        CurrentRefName(title: title, colors: titleColors)
                             .help(help ?? title)
                     } else {
                         // A title that doesn't fit fades out at its end
@@ -1594,11 +1596,12 @@ private struct RefFolderRow: View {
     }
 }
 
-/// A cloud for each remote's copy of a branch, after its counts (decision 135),
-/// in the remote's color: filled for the upstream, dashed for an upstream
-/// that's gone, and outlined for a copy that nothing here tracks. A branch
-/// whose upstream has another name has that name after the clouds. Each cloud
-/// has a tooltip of its own, and clicking one selects its copy's commit.
+/// A cloud for each remote's copy of a branch, after its counts (decision 135):
+/// filled for the upstream, dashed for an upstream that's gone, and outlined for
+/// a copy that nothing here tracks, each with the letters that say which remote
+/// it is after it, unless it's origin (decision 200). A branch whose upstream
+/// has another name has that name after the clouds. Each cloud has a tooltip of
+/// its own, and clicking one selects its copy's commit.
 private struct CopyClouds: View {
     let line: BranchLine
     let order: RemoteOrder
@@ -1609,13 +1612,22 @@ private struct CopyClouds: View {
         if !line.copies.isEmpty {
             HStack(spacing: 1) {
                 ForEach(line.copies, id: \.name) { copy in
-                    CloudMark(isFilled: copy.kind == .upstream || copy.kind == .alsoTracked, isDashed: copy.kind == .gone)
-                        .foregroundStyle(Palette.remote(order.slot(of: copy.remote)).mark)
-                        .frame(width: 14, height: 14)
-                        .frame(width: 15)
-                        .contentShape(Rectangle())
-                        .onTapGesture { select(copy) }
-                        .help(([isJJ ? Ref.jjName(copy.name) : Ref.shortName(copy.name)] + copy.details(of: line.local, isJJ: isJJ)).joined(separator: "\n"))
+                    let isTracked = copy.kind == .upstream || copy.kind == .alsoTracked
+                    HStack(spacing: 0) {
+                        CloudMark(isFilled: isTracked, isDashed: copy.kind == .gone)
+                            .foregroundStyle(Palette.cloud(isTracked: isTracked))
+                            .frame(width: 14, height: 14)
+                            .frame(width: 15)
+                        if let letters = order.letters(of: copy.remote) {
+                            Text(letters)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.trailing, 3)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { select(copy) }
+                    .help(([isJJ ? Ref.jjName(copy.name) : Ref.shortName(copy.name)] + copy.details(of: line.local, isJJ: isJJ)).joined(separator: "\n"))
                 }
                 if let upstreamName = line.upstreamName {
                     Text(upstreamName)
@@ -1633,8 +1645,7 @@ private struct CopyClouds: View {
 
 /// What a branch's row says after its name (decision 119): its counts, or that
 /// it's merged. The branch checked out here says nothing, since its filled
-/// name says it's here (decision 134), and its tooltip and VoiceOver say
-/// "Checked out here".
+/// name says it's here, and its tooltip and VoiceOver say "Checked out here".
 private struct BranchRowState: View {
     let state: BranchDetails.RowState
 

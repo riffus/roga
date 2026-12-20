@@ -7,50 +7,50 @@ import ThemeUI
 /// when the theme changes. They're fixed rather than system colors, so they don't
 /// follow the accent color.
 public enum GitColors {
-    /// The colors the graph's lanes take turns with, one for each of
-    /// `LaneLayout.colors`.
-    public static let lanes: [NSColor] = ColorTheme.monokai.colors.lanes.indices.map { lane in
-        ColorTheme.following { $0.lanes[lane] }
+    /// The colors of the graph's lines, one for each of `LaneLayout.colors`.
+    public static let lanes: [NSColor] = ColorTheme.monokai.colors.branches.indices.map { lane in
+        ColorTheme.following { $0.branches[lane].pushed.mark }
     }
 
-    /// A remote's colors, which its branches and the local branches that track
-    /// them take (decision 134).
-    public struct Remote: Sendable {
-        /// Clouds, icons, an outlined badge's edge and the ring around `HEAD`.
+    /// What a branch is drawn in (decision 200), as `BranchColor` has it.
+    public struct Branch: Sendable {
         public let mark: NSColor
-        /// An outlined badge's name.
+        public let edge: NSColor
         public let text: NSColor
-        /// The badge and name of the branch checked out here.
         public let fill: NSColor
+        public let onFill: NSColor
     }
 
-    /// Each slot of `RemoteOrder`'s colors, which every theme has as many of.
-    private static let remotes: [Remote] = ColorTheme.monokai.colors.remotes.indices.map { slot in
-        remote { $0.remote(slot) }
+    private static let branches = colors(isFaint: false)
+    private static let faintBranches = colors(isFaint: true)
+    private static let gray = colors(of: .gray)
+
+    private static func colors(isFaint: Bool) -> [Branch] {
+        lanes.indices.map { colors(of: BranchTint(lane: $0, isFaint: isFaint)) }
     }
 
-    private static let noRemote = remote { $0.noRemote }
-
-    private static func remote(_ color: @escaping @Sendable (ThemeColors) -> RemoteColor) -> Remote {
-        Remote(
-            mark: ColorTheme.following { color($0).mark },
-            text: ColorTheme.following { color($0).text },
-            fill: ColorTheme.following { color($0).fill }
-        )
+    private static func colors(of tint: BranchTint) -> Branch {
+        func following(_ part: @escaping @Sendable (BranchColor) -> ThemeColor) -> NSColor {
+            ColorTheme.following { part($0.branch(tint)) }
+        }
+        return Branch(mark: following(\.mark), edge: following(\.edge), text: following(\.text), fill: following(\.fill), onFill: following(\.onFill))
     }
 
-    /// The colors of the remote in a slot of `RemoteOrder`, going round again
-    /// past the last, or Roga's gray for nil, which is no remote.
-    public static func remote(_ slot: Int?) -> Remote {
-        guard let slot else { return noRemote }
-        return remotes[slot % remotes.count]
+    /// The colors of a branch.
+    public static func branch(_ tint: BranchTint) -> Branch {
+        guard let lane = tint.lane else { return gray }
+        return tint.isFaint ? faintBranches[lane % lanes.count] : branches[lane % lanes.count]
     }
 
-    /// How many colors there are for remotes, past which they go round again.
-    public static var remoteColorCount: Int { remotes.count }
+    /// A remote's cloud, which says a remote has the branch and leaves color to
+    /// the branch (decision 200): ink where a branch here tracks the remote's,
+    /// and gray where none does.
+    public static func cloud(isTracked: Bool) -> NSColor {
+        isTracked ? ink : gray.mark
+    }
 
-    /// Text on the filled badge and name of the branch checked out here.
-    public static let onCurrent = ColorTheme.following(\.onCurrent)
+    private static let ink = color(light: 0x1F1F1E, dark: 0xECECEA)
+
     /// The tip of the branch being pulled in a pull's dialog, and `HEAD` in the
     /// first run's lane, which are pictures of no branch in particular.
     public static let current = ColorTheme.following(\.current)
