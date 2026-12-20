@@ -6,6 +6,7 @@ import GitRunner
 import HistoryUI
 import Observation
 import RepositoryEngine
+import ThemeUI
 
 /// Connects a worktree's history, from its repository's session, to the
 /// views that show it.
@@ -490,9 +491,13 @@ final class RepositoryModel {
     /// They come after history, and in a jj workspace `↑` needs them to know
     /// where a bookmark goes, so the branch row watches them.
     private(set) var remoteNames: [String] = []
-    /// The order the remotes take colors in, which history's badges and the
-    /// ring around `HEAD` go by (decision 134). It's the remotes named so far
-    /// and any that only have branches left, as the refs card has them.
+    /// The branches here that no remote has, by full name, which are a faint
+    /// version of their color (decision 200). Empty while no remote has any
+    /// branch, since being only here then sets none apart.
+    @ObservationIgnored private var branchesOnlyHere: Set<String> = []
+    /// The order the remotes come in, which history's badges have their clouds
+    /// in. It's the remotes named so far and any that only have branches left,
+    /// as the refs card has them.
     @ObservationIgnored private(set) var remoteOrder = RemoteOrder([String]()) {
         didSet {
             if remoteOrder != branch.remoteOrder { branch.remoteOrder = remoteOrder }
@@ -1017,9 +1022,9 @@ final class RepositoryModel {
             let bookmark = badges[position]?.first { $0.canCheckOut }?.refName.map(Ref.jjName)
             return startChange(on: history.graph.id(at: position), named: bookmark)
         }
-        // Colored, so that a badge for more than one remote's branch goes to
-        // the first in the order remotes take colors in, as double-clicking it does.
-        let other = badges[position]?.lazy.map { $0.colored(by: self.remoteOrder) }.first { badge in
+        // Ordered, so that a badge for more than one remote's branch goes to the
+        // first in the remotes' order, as double-clicking it does.
+        let other = badges[position]?.lazy.map { $0.ordered(by: self.remoteOrder) }.first { badge in
             badge.canCheckOut && !(badge.refName.map(isRemoteCopyOfCurrentBranch) ?? false)
         }
         if let other {
@@ -1265,8 +1270,9 @@ final class RepositoryModel {
             if let remotes = try? await remotes, remotes != remoteNames {
                 remoteNames = remotes
             }
-            // A remote that was added or removed since can move the others'
-            // colors, and one with no branches yet comes into the order only now.
+            // A remote that was added or removed since can change the letters
+            // after the others' clouds, and one with no branches yet comes into
+            // the order only now.
             let order = RemoteOrder(configured: remoteNames, refs: history?.refs.refs ?? [])
             if order != remoteOrder {
                 remoteOrder = order
@@ -1575,6 +1581,7 @@ final class RepositoryModel {
     /// in.
     private func showRefs(of history: History) {
         badges = Self.badges(history, in: worktree, isJJ: isJJWorkspace)
+        branchesOnlyHere = Self.branchesOnlyHere(history.refs.refs)
         remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
         reviewMain = Self.reviewMain(history.refs)
         updateRefRelations(head: history.refs.head)
@@ -2071,7 +2078,10 @@ final class RepositoryModel {
         let position = listedRows[row]
         let id = history.graph.id(at: position)
         let text = texts[id]
-        var badges = (badges[position] ?? []).map { $0.colored(by: remoteOrder) }
+        var badges = (badges[position] ?? []).map { $0.ordered(by: remoteOrder) }
+        for index in badges.indices where badges[index].isLocalBranch {
+            badges[index].tint = badges[index].refName.map { tint(ofBranch: $0, at: position, in: history) } ?? .gray
+        }
         if !conflictedBookmarks.isEmpty || !deletedBookmarkCopies.isEmpty {
             badges = markedForJJ(badges, on: id)
         }
@@ -2199,6 +2209,40 @@ final class RepositoryModel {
         commits.map { commit in commit.map { ($0.subject, $0.bodyLine) } ?? ("", "") }
     }
 
+    /// The color of a branch, wherever it shows: its line's, at its newest
+    /// commit (decision 200). It's gray while history hasn't reached that
+    /// commit yet.
+    ///
+    /// - Parameters:
+    ///   - name: The branch's full name.
+    ///   - tip: Its newest commit.
+    func tint(ofBranch name: String, at tip: ObjectID) -> BranchTint {
+        guard let history, let position = history.graph.position(of: tip) else { return .gray }
+        return tint(ofBranch: name, at: position, in: history)
+    }
+
+    private func tint(ofBranch name: String, at position: CommitGraph.Position, in history: History) -> BranchTint {
+        BranchTint(lane: history.lanes.color(of: position), isFaint: branchesOnlyHere.contains(name))
+    }
+
+    /// The color of the branch checked out here, or gray for a detached `HEAD`.
+    var currentBranchTint: BranchTint {
+        guard let refs = history?.refs, let branch = refs.currentBranch, let head = refs.head else { return .gray }
+        return tint(ofBranch: branch, at: head)
+    }
+
+    /// The branches here that no remote has: the ones that track no remote's
+    /// branch that exists, and whose name no remote's branch has, as a branch
+    /// that was never pushed, or that was deleted from its remote once it was
+    /// merged. None are, in a repository where no remote has a branch.
+    static func branchesOnlyHere(_ refs: [Ref]) -> Set<String> {
+        let onRemotes = refs.filter { $0.kind == .remoteBranch }
+        guard !onRemotes.isEmpty else { return [] }
+        let names = Set(onRemotes.map(\.name))
+        let shortNames = Set(onRemotes.compactMap { Ref.nameOnItsRemote($0.name) })
+        return Set(refs.lazy.filter { $0.kind == .branch && !($0.upstream.map(names.contains) ?? false) && !shortNames.contains($0.shortName) }.map(\.name))
+    }
+
     /// The commits' badges: their refs', and for the worktrees on no branch,
     /// what the app calls them, on the commit each one is on, which may have no
     /// other name (decision 176).
@@ -2210,11 +2254,10 @@ final class RepositoryModel {
     ///   it, and so does one a bookmark tracks besides its upstream, with a
     ///   filled cloud (decision 150).
     private static func badges(_ history: History, in worktree: String, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
-        let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
         var tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
         if isJJ, let jj = history.jj { tracked.formUnion(jj.trackedRemoteBranches) }
         var badges = history.refsByCommit.mapValues {
-            Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked, joinsUntrackedCopies: !isJJ)
+            Self.badges(for: $0, currentBranch: history.refs.currentBranch, tracked: tracked, joinsUntrackedCopies: !isJJ)
         }
         let isWorkspace = { (folder: String) in history.jj?.workspace(at: folder) != nil }
         let others = history.refs.detachedHeads.filter { folder, _ in
@@ -2290,7 +2333,7 @@ final class RepositoryModel {
                         refName: first,
                         otherRemoteBranches: Array(badge.cloudRefs.dropFirst()),
                         tracked: Set([badge.upstream].compactMap(\.self))
-                    ).colored(by: remoteOrder))
+                    ).ordered(by: remoteOrder))
                 }
                 continue
             }
@@ -2319,10 +2362,8 @@ final class RepositoryModel {
     /// upstream is on the commit or not. The remotes' branches of a name that no
     /// branch here has share a badge of their own (decision 135).
     ///
-    /// A local branch's badge takes its color from the remote branch it
-    /// tracks, wherever that is, so `remoteBranches` says which ones exist,
-    /// and a remote's branch fills its cloud when one of the branches here
-    /// tracks it, which `tracked` says (decision 134).
+    /// A remote's branch fills its cloud when one of the branches here tracks
+    /// it, which `tracked` says.
     ///
     /// - Parameter joinsUntrackedCopies: Whether a remote's branch that
     ///   nothing tracks joins the badge of the branch here of its name. In a
@@ -2332,7 +2373,6 @@ final class RepositoryModel {
     static func badges(
         for refs: [Ref],
         currentBranch: String?,
-        remoteBranches: Set<String> = [],
         tracked: Set<String> = [],
         joinsUntrackedCopies: Bool = true
     ) -> [CommitRowContent.Badge] {
@@ -2354,7 +2394,7 @@ final class RepositoryModel {
         var onBadges = Set(others.values.joined()).union(upstreams)
         // The remotes' branches of one name that are left share the badge of
         // the first of them, in the order refs come in, which is by name, until
-        // `colored(by:)` puts them in the order remotes take colors in.
+        // `ordered(by:)` puts them in the remotes' order.
         var copies: [String: [String]] = [:]
         for ref in refs where ref.kind == .remoteBranch && !onBadges.contains(ref.name) {
             if let name = Ref.nameOnItsRemote(ref.name) { copies[name, default: []].append(ref.name) }
@@ -2388,7 +2428,6 @@ final class RepositoryModel {
                 refName: ref.name,
                 upstream: upstream,
                 otherRemoteBranches: otherRemoteBranches,
-                tracks: ref.kind == .branch ? ref.upstream.flatMap { remoteBranches.contains($0) ? $0 : nil } : nil,
                 tracked: trackedCopies
             )
         }
@@ -2578,20 +2617,29 @@ extension RepositoryModel {
     /// history.
     private func fileLanes(atRow row: Int) -> LaneLayout.Row {
         func isUnpushed(_ row: Int) -> Bool { history?.unpushed.contains(fileRows[row]) == true }
+        let color = fileLineColor
         var lines: [LaneLayout.Line] = []
         if row > 0 || showsWorkingTreeRow {
-            lines.append(LaneLayout.Line(top: .column(0), bottom: .commit, isDashed: row == 0 || isUnpushed(row - 1)))
+            lines.append(LaneLayout.Line(top: .column(0), bottom: .commit, color: color, isDashed: row == 0 || isUnpushed(row - 1)))
         }
         if row < fileRows.count - 1 {
-            lines.append(LaneLayout.Line(top: .commit, bottom: .column(0), isDashed: isUnpushed(row)))
+            lines.append(LaneLayout.Line(top: .commit, bottom: .column(0), color: color, isDashed: isUnpushed(row)))
         }
-        return LaneLayout.Row(column: 0, lines: lines)
+        return LaneLayout.Row(column: 0, color: color, lines: lines)
+    }
+
+    /// The color of the line in a file's history, which is the line's that
+    /// `HEAD` is on in the repository's, since the versions are the ones `HEAD`
+    /// leads to (decision 199).
+    private var fileLineColor: Int {
+        history.flatMap { history in history.head.flatMap(history.lanes.color(of:)) } ?? LaneLayout.mainColor
     }
 
     /// The row for uncommitted changes in a file's history, which leads down to
     /// its newest version.
     var fileWorkingTreeLanes: LaneLayout.Row {
-        LaneLayout.Row(column: 0, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0), isDashed: true)])
+        let color = fileLineColor
+        return LaneLayout.Row(column: 0, color: color, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0), color: color, isDashed: true)])
     }
 
     /// Shows the selected version of the file in its blame, while that's

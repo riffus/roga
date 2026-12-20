@@ -500,8 +500,8 @@ final class BranchModel {
     @ObservationIgnored var remotesChanged: () -> Void = {}
     /// The names of the repository's remotes, as the menus last read them.
     @ObservationIgnored var remoteNames: () -> [String] = { [] }
-    /// The order the remotes take colors in, as history has it, which the
-    /// branch row's icon and cloud go by (decision 134).
+    /// The order the remotes come in, as history has it, which the branch row
+    /// names them in.
     var remoteOrder = RemoteOrder([String]())
     /// A deletion that's waiting for someone to choose what goes.
     var branchChoice: BranchChoice?
@@ -1949,25 +1949,22 @@ final class BranchModel {
         upstreamLinePieces().map { piece in
             switch piece {
             case .words(let words): words
-            case .remote(let name, _, _): name
+            case .remote(let name, _): name
             }
         }.joined()
     }
 
     /// One piece of what follows the branch's name: words, or a remote's
-    /// branch, which the branch row puts its remote's cloud before
-    /// (decision 134).
+    /// branch, which the branch row puts a cloud before.
     enum LinePiece: Hashable {
         case words(String)
-        /// A remote's branch: what the line calls it, the slot in
-        /// `RemoteOrder` of its remote, whose color its cloud takes, and
-        /// whether the branch tracks it, which fills the cloud.
-        case remote(name: String, slot: Int?, isTracked: Bool)
+        /// A remote's branch: what the line calls it, and whether the branch
+        /// tracks it, which fills the cloud.
+        case remote(name: String, isTracked: Bool)
     }
 
     /// What follows the branch's name, in pieces, the upstream first and then
-    /// the other remotes' branches of its name in the order remotes take their
-    /// colors in.
+    /// the other remotes' branches of its name in the remotes' order.
     func upstreamLinePieces() -> [LinePiece] {
         guard let status else { return [] }
         // The remotes' branches, by how far the branch is from them, in the
@@ -1987,7 +1984,7 @@ final class BranchModel {
             } else {
                 Ref.shortName(fullUpstream)
             }
-            add(ahead: status.ahead, behind: status.behind, .remote(name: name, slot: upstreamSlot, isTracked: true))
+            add(ahead: status.ahead, behind: status.behind, .remote(name: name, isTracked: true))
         } else if status.upstreamIsGone {
             pieces.append(.words("upstream branch missing"))
         } else if !status.copies.isEmpty {
@@ -1999,7 +1996,7 @@ final class BranchModel {
             (remoteOrder.slot(of: $0.remote) ?? .max, $0.remote) < (remoteOrder.slot(of: $1.remote) ?? .max, $1.remote)
         }
         for copy in copies {
-            add(ahead: copy.ahead, behind: copy.behind, .remote(name: copy.remote, slot: remoteOrder.slot(of: copy.remote), isTracked: false))
+            add(ahead: copy.ahead, behind: copy.behind, .remote(name: copy.remote, isTracked: false))
         }
         for group in groups {
             let isFirst = pieces.isEmpty
@@ -2022,13 +2019,6 @@ final class BranchModel {
         case (0, let behind): "\(behind.formatted()) behind "
         case (let ahead, let behind): "\(ahead.formatted()) ahead\(isFirst ? "," : " and") \(behind.formatted()) behind "
         }
-    }
-
-    /// The slot in `RemoteOrder` of the remote the branch's upstream is on,
-    /// whose color the branch takes, or nil, which is gray, without one
-    /// (decision 134).
-    var upstreamSlot: Int? {
-        status?.upstream.flatMap(remoteOrder.slot(ofRemoteBranch:))
     }
 
     // MARK: How far the branch is from main

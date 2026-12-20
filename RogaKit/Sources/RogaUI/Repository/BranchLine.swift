@@ -3,14 +3,13 @@ import GitCore
 
 /// A branch's row in the refs card, which stands for the branch here and for
 /// each remote's copy of it, or for a branch that only remotes have
-/// (decision 135). A copy shows as a cloud after the branch's counts, in its
-/// remote's color.
+/// (decision 135). A copy shows as a cloud after the branch's counts.
 struct BranchLine: ListedBranch, Hashable {
     /// The branch here, or nil for a branch only on remotes.
     var local: BranchDetails?
     /// The remotes' copies the row stands for: the upstream first, or the
     /// upstream that's gone, then the other remotes' branches of the same name
-    /// that nothing here tracks, in the order remotes take their colors. A
+    /// that nothing here tracks, in the remotes' order. A
     /// branch only on remotes has one at least, and they're all untracked.
     var copies: [RemoteCopy]
 
@@ -129,7 +128,7 @@ struct BranchLine: ListedBranch, Hashable {
 }
 
 /// A remote's copy of a branch, which its row in the refs card stands for
-/// with a cloud in the remote's color (decision 135).
+/// with a cloud (decision 135).
 struct RemoteCopy: Hashable {
     enum Kind: Hashable {
         /// The branch here tracks it. Its cloud is filled.

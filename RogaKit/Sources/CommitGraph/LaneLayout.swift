@@ -11,6 +11,10 @@
 /// steps left when the column next to it frees up, so lanes only move left,
 /// a column at a time.
 ///
+/// A lane's color is its branch's (decision 199), which `Branches` says: one
+/// color for the default branch alone, and one that its name picks for any
+/// other. It changes at a dot, where one branch's line runs into another's.
+///
 /// Lines longer than `longestLine` rows are cut, the way gitk cuts them.
 /// Most of the width of a large history comes from them: Linux has about a
 /// hundred at a typical row, and with them cut, 99% of its rows need seven
@@ -47,8 +51,8 @@ public struct LaneLayout: Sendable {
         public var top: End
         public var bottom: End
         /// The color of the lane the line belongs to, one of `colors`. A lane
-        /// keeps its color when it moves over, and a lane that ends at a dot
-        /// keeps it right up to the dot.
+        /// keeps its color when it moves over, and right up to the dot it
+        /// leads to, where another branch's line can start.
         public var color: Int
         /// Whether the line is drawn faded, because it leads down from a commit
         /// that the checked-out branch is missing. `CommitLines` says which are.
@@ -71,7 +75,9 @@ public struct LaneLayout: Sendable {
     public struct Row: Hashable, Sendable {
         /// The column of the commit's dot.
         public var column: Int
-        /// The color of the dot, which is its lane's.
+        /// The color of the dot, which is that of the line down from it. The
+        /// line into it from above can have another, when the commit is the
+        /// newest of its branch.
         public var color: Int = 0
         /// The lines that pass through the row or touch the dot, with the
         /// straight ones first, from left to right.
@@ -96,7 +102,7 @@ public struct LaneLayout: Sendable {
         }
     }
 
-    /// How many colors the lanes take turns with. `GitColors.lanes` in
+    /// How many colors the lanes have between them. `GitColors.lanes` in
     /// HistoryUI has one for each.
     public static let colors = 8
     /// The most rows a line runs before it's cut.
@@ -114,7 +120,7 @@ public struct LaneLayout: Sendable {
     public var count: Int { rows.count }
 
     private var stored: [StoredRow] = []
-    /// The color of each row's dot, which its lines above and below it share.
+    /// The color of each row's dot and of the line down from it.
     private var rowColors: [UInt8] = []
     /// The lines that change column or end at a cut, row after row. Each
     /// row's lines end at its `bendEnd`.
@@ -151,12 +157,21 @@ public struct LaneLayout: Sendable {
     private static let none: Int32 = -1
     /// For each commit, `farChild` when a child far above has a line to it
     /// that was cut, and `shared` when more than one lane waits for it. The
-    /// bits from `farColorShift` up hold the color of the first such line, so
-    /// that it starts again above the commit in the color it was cut in.
+    /// three bits from `farColorShift` up hold the color of the first such
+    /// line, so that it starts again above the commit in the color it was cut
+    /// in. `named` when the commit is a branch's newest.
     private var marks: [UInt8]
     private static let farChild: UInt8 = 1
     private static let shared: UInt8 = 2
     private static let farColorShift: UInt8 = 2
+    private static let named: UInt8 = 1 << 5
+    /// The next commit down each of the default branch's lines.
+    private var nextOnMain: [Position]
+    /// The color each branch's name picks, by the branch's newest commit.
+    private var branchColors: [Position: UInt8] = [:]
+    /// The branches whose color is settled, which every line that leads to the
+    /// branch's newest commit from a merge has too.
+    private var settledColors: [Position: UInt8] = [:]
     /// The columns no lane uses.
     private var freeColumns = ColumnSet()
     /// The columns with a line crossing the bottom edge of the last row.
@@ -173,12 +188,24 @@ public struct LaneLayout: Sendable {
         return row >= 0 && row < rows.count ? row : nil
     }
 
-    /// Prepares to lay out rows of commits from `graph`.
-    public init(graph: CommitGraph) {
+    /// The color of the line a commit is on, which is its dot's, or nil when the
+    /// commit isn't laid out yet or isn't in history.
+    public func color(of commit: Position) -> Int? {
+        row(of: commit).map { Int(rowColors[$0]) }
+    }
+
+    /// Prepares to lay out rows of commits from `graph`, in the colors of
+    /// `branches`.
+    public init(graph: CommitGraph, branches: Branches = Branches()) {
         self.graph = graph
         rowOf = Array(repeating: -1, count: graph.count)
         waitingColumn = Array(repeating: Self.none, count: graph.count)
         marks = Array(repeating: 0, count: graph.count)
+        nextOnMain = branches.main
+        for (commit, name) in branches.names {
+            marks[Int(commit)] = Self.named
+            branchColors[commit] = UInt8(Self.color(ofBranch: name))
+        }
     }
 
     /// Adds commits below the ones added so far, each after all of its
@@ -235,6 +262,14 @@ public struct LaneLayout: Sendable {
         if !lineAbove {
             column = takeFreeColumn()
         }
+        // From a branch's newest commit down, the line is that branch's.
+        let isOnMain = nextOnMain.contains(commit)
+        if isOnMain {
+            nextOnMain.removeAll { $0 == commit }
+            laneColor[column] = UInt8(Self.mainColor)
+        } else if marks[Int(commit)] & Self.named != 0 {
+            laneColor[column] = branchColor(of: commit, in: column)
+        }
         let color = laneColor[column]
         waitingColumn[Int(commit)] = Self.none
         waiting[column] = Self.free
@@ -245,6 +280,7 @@ public struct LaneLayout: Sendable {
         while let parent = try graph.parent(of: commit, at: index) {
             index += 1
             if index > 1, try isRepeated(parent, before: index - 1, of: commit) { continue }
+            if index == 1, isOnMain, !nextOnMain.contains(parent) { nextOnMain.append(parent) }
             let parentRow = rowOf[Int(parent)]
             if parentRow < 0 || Int(parentRow) > row + Self.longestLine {
                 // The line is too long to draw, so it ends in an arrow below.
@@ -252,7 +288,7 @@ public struct LaneLayout: Sendable {
                 if index == 1 {
                     lineBelow = true
                 } else {
-                    cutColumn = takeFreeColumn()
+                    cutColumn = takeFreeColumn(leadingTo: parent)
                     addBend(top: StoredBend.commit, bottom: Int32(cutColumn), color: laneColor[cutColumn])
                 }
                 if marks[Int(parent)] & Self.farChild == 0 {
@@ -268,7 +304,7 @@ public struct LaneLayout: Sendable {
                 wait(in: column, for: parent)
                 lineBelow = true
             } else {
-                let new = takeFreeColumn()
+                let new = takeFreeColumn(leadingTo: parent)
                 wait(in: new, for: parent)
                 addBend(top: StoredBend.commit, bottom: Int32(new), color: laneColor[new])
             }
@@ -291,11 +327,11 @@ public struct LaneLayout: Sendable {
         let below = firstPending + Self.cutLength
         if below < pending.count, marks[Int(pending[below])] & Self.farChild != 0 {
             let mark = marks[Int(pending[below])]
-            marks[Int(pending[below])] = mark & Self.shared
+            marks[Int(pending[below])] = mark & (Self.shared | Self.named)
             var avoided = bends[firstBend...].compactMap { $0.top >= 0 ? Int($0.top) : nil }
             avoided.append(column)
             let new = takeFreeColumn(avoiding: avoided)
-            laneColor[new] = mark >> Self.farColorShift
+            laneColor[new] = mark >> Self.farColorShift & 0b111
             wait(in: new, for: pending[below])
             addBend(top: StoredBend.cut(new), bottom: Int32(new), color: laneColor[new])
         }
@@ -355,6 +391,17 @@ public struct LaneLayout: Sendable {
         takeFreeColumn(avoiding: [])
     }
 
+    /// Takes a free column for the line from a merge to another of its parents.
+    /// When the parent is a branch's newest commit, the line has the branch's
+    /// color, except that only the default branch's own line has `mainColor`.
+    private mutating func takeFreeColumn(leadingTo parent: Position) -> Int {
+        let column = takeFreeColumn()
+        if marks[Int(parent)] & Self.named != 0, !nextOnMain.contains(parent) {
+            laneColor[column] = branchColor(of: parent, in: column)
+        }
+        return column
+    }
+
     /// Takes the leftmost free column that isn't one of `avoided`, for a new
     /// lane, and gives the lane its color.
     private mutating func takeFreeColumn(avoiding avoided: [Int]) -> Int {
@@ -367,21 +414,30 @@ public struct LaneLayout: Sendable {
             laneColor.append(0)
             column = waiting.count - 1
         }
-        laneColor[column] = newColor(in: column)
+        laneColor[column] = newColor(in: column, from: UInt8(Self.color(ofColumn: column)))
         return column
     }
 
-    /// The color for a new lane in `column`: the column's own, in turn,
-    /// unless a lane beside it already has that color, and then the next one
-    /// that neither lane beside it has.
-    private func newColor(in column: Int) -> UInt8 {
+    /// The color of the branch whose newest commit this is, which it gets the
+    /// first time a line of it is drawn, in `column`.
+    private mutating func branchColor(of commit: Position, in column: Int) -> UInt8 {
+        if let settled = settledColors[commit] { return settled }
+        let color = newColor(in: column, from: branchColors[commit] ?? UInt8(Self.color(ofColumn: column)))
+        settledColors[commit] = color
+        return color
+    }
+
+    /// The color for a line that starts in `column`: the one it would start
+    /// from, unless a lane beside it already has that, and then the next one
+    /// that neither lane beside it has. It's never the default branch's.
+    private func newColor(in column: Int, from start: UInt8) -> UInt8 {
         func color(beside other: Int) -> UInt8? {
             other >= 0 && other < waiting.count && !freeColumns.contains(other) ? laneColor[other] : nil
         }
         let left = color(beside: column - 1)
         let right = color(beside: column + 1)
-        var color = UInt8(column % Self.colors)
-        while color == left || color == right {
+        var color = start
+        while color == left || color == right || color == UInt8(Self.mainColor) {
             color = (color + 1) % UInt8(Self.colors)
         }
         return color
@@ -438,6 +494,8 @@ public struct LaneLayout: Sendable {
         let row = stored[index]
         let column = row.column
         let color = Int(rowColors[index])
+        // The line into the dot is still the color it crossed the edge in.
+        let colorAbove = Int(colors[column])
         let bends = bends(in: index)
         crossing.remove(column)
         for bend in bends where self.bends[bend].top >= 0 {
@@ -447,7 +505,7 @@ public struct LaneLayout: Sendable {
         for straight in crossing.columns {
             lines.append(Line(top: .column(straight), bottom: .column(straight), color: Int(colors[straight])))
         }
-        if row.lineAbove { lines.append(Line(top: .column(column), bottom: .commit, color: color)) }
+        if row.lineAbove { lines.append(Line(top: .column(column), bottom: .commit, color: colorAbove)) }
         if row.lineBelow { lines.append(Line(top: .commit, bottom: .column(column), color: color)) }
         for bend in bends {
             lines.append(Line(top: self.bends[bend].topEnd, bottom: self.bends[bend].bottomEnd, color: Int(bendColors[bend])))

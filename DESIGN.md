@@ -191,7 +191,7 @@ components:
     height: "18px"
     padding: "0 6px"
   badge-current:
-    backgroundColor: "{colors.current-branch}"
+    backgroundColor: "#10819E"
     textColor: "{colors.on-fill}"
     typography: "{typography.badge}"
     rounded: "{rounded.badge}"
@@ -254,7 +254,7 @@ components:
 
 Roga's window works like a signal box beside the tracks. The room itself is calm and gray, and the person in it reads the lines and pulls the levers. The commit graph's lanes are the lines, drawn in the colors of the chosen theme. Ember Orange is the lever: it appears only on what a click would run right now. Everything else, from the sidebar to the panels and dialogs, stays in neutral grays separated by one-point lines, so that history, branches and diffs are the loudest things on screen.
 
-The mood is calm, exact and native. It is calm because gray carries the work and very little moves, and nothing moves at rest. It is exact because every color stands for something in Git, and the same thing is drawn the same way wherever it appears, as with the current branch's green or the orange line on an agent's button. It is native because Roga is built on SwiftUI and AppKit with the system font, standard menus and windows, and it follows the Mac's light and dark appearance, its Reduce Motion setting and its accent color for keyboard focus. Where Roga draws its own parts, such as the graph, the badges and the hunk bands, they still behave the way Mac controls do.
+The mood is calm, exact and native. It is calm because gray carries the work and very little moves, and nothing moves at rest. It is exact because every color stands for something in Git, and the same thing is drawn the same way wherever it appears, as with a branch's color or the orange line on an agent's button. It is native because Roga is built on SwiftUI and AppKit with the system font, standard menus and windows, and it follows the Mac's light and dark appearance, its Reduce Motion setting and its accent color for keyboard focus. Where Roga draws its own parts, such as the graph, the badges and the hunk bands, they still behave the way Mac controls do.
 
 The house on chicken legs is the one character in the room. It pushes, heaves and drops on a thread while Git works, and its windows light up while an agent works. It stands still under Reduce Motion, and Settings can turn it off.
 
@@ -291,10 +291,10 @@ The palette is gray almost everywhere, with Ember Orange for action, an amber an
 
 These come from the color theme chosen in Settings › Appearance (decision 71). The values here are Monokai's, the default. The Xcode theme gives each role its nearest Xcode syntax color in Display P3, darkened in light mode until a lane clears 3:1 against a row and a selected row, and text clears 4.5:1.
 
-- **Current Branch Green** (`current-branch`, `current-branch-dark`): The current branch wherever it shows: its filled badge in history, the ring around the commit `HEAD` is on, and its fill in the refs card.
-- **Other Branch Teal** (`other-branch`, `other-branch-dark`): The name of any other local branch, on its badge and in the refs card.
+- **Current Branch Green** (`current-branch`, `current-branch-dark`): The tip in the picture in the pull dialog, and `HEAD` in the first run's lane, which stand for no branch in particular.
+- **Other Branch Teal** (`other-branch`, `other-branch-dark`): The name of a branch on the sky line. Every branch takes the color of its line, on its badge, in its ring, and in its icon in the refs card and the title row, with a shade of it deep enough to read for its name and its fill (decision 200). One that no remote has is a faint version of it.
 - **Added Green** (`added`, `added-dark`) and **Removed Rose** (`removed`, `removed-dark`): What was added and what was removed, commits ahead of and behind the upstream, and conflicts. Removed Rose also fills a destructive button.
-- **The lane colors:** the graph takes turns with eight colors, each with a light and a dark value. In Monokai they are pink (`#DB1C61` / `#FF3478`), sky (`#10819E` / `#66D9EF`), green (`#608A00` / `#A6E22E`), violet (`#7240C0` / `#AE81FF`), yellow (`#968505` / `#E6DB74`), blue (`#2552AA` / `#6796E6`), stone (`#676450` / `#A59F85`) and seafoam (`#0D906D` / `#A1EFE4`). Neither theme has an orange among its lanes.
+- **The lane colors:** the graph's lines have eight colors, each with a light and a dark value. Pink is the default branch's alone, and any other branch's name picks one of the rest (decision 199). In Monokai they are pink (`#DB1C61` / `#FF3478`), sky (`#10819E` / `#66D9EF`), green (`#608A00` / `#A6E22E`), violet (`#7240C0` / `#AE81FF`), yellow (`#968505` / `#E6DB74`), blue (`#2552AA` / `#6796E6`), stone (`#676450` / `#A59F85`) and seafoam (`#0D906D` / `#A1EFE4`). Neither theme has an orange among its lanes.
 - **Diff tints:** an added line sits on its theme green at 14% with a solid bar beside it, and a removed line sits on its theme red at 14% with stripes beside it. Changed words get the same color at 28%.
 - **Conflict sides:** ours is a blue and theirs is a violet from the theme, with system blue and system purple tints behind their lines.
 - **Terminal** (`terminal`, `terminal-dark`): the command block under a dialog, which stays dark in both appearances. Its words use the theme's command colors, with a red for an option that can lose something.
@@ -407,7 +407,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Chips
 
-- **History badges:** 18 points tall with 6 points of padding and a 5-point radius. The current branch's badge is filled with Current Branch Green and has white text, in the other badges' weight (decision 182). Other local branches are white with a gray edge (`#BDBDB8`, or `#62625C` in dark) and Other Branch Teal text, and remote branches and tags have gray text. A remote's name follows its branch's after a thin divider, with a cloud for each remote that has the branch. The badge under the pointer gets an edge in its text color.
+- **History badges:** 18 points tall with 6 points of padding and a 5-point radius. The current branch's badge is filled with its line's color and has white text, or near-black in dark mode, in the other badges' weight (decision 182). Other local branches are white with an edge and text in their line's color, and remote branches and tags have a gray edge (`#BDBDB8`, or `#62625C` in dark) and gray text. A branch that no remote has has an edge 45% as strong and a slightly faded name, and a pale fill when it's the current one (decision 200). A cloud for each remote that has the branch follows its name, in ink when a branch here tracks it and gray when none does, with the remote's first letter after it unless it's `origin`. The badge under the pointer gets an edge in its text color.
 - **Counts:** Ahead and behind counts sit in the branch bar with 15-point arrows and monospaced digits. They are semibold Ember Orange when a click would run and gray otherwise.
 
 ### Cards / Containers
@@ -430,14 +430,14 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 - **Sidebar:** the system's sidebar, a shade darker than the panels, with Add Repositories and Settings at its top and repositories grouped by organization below. Rows are 32 points, or 52 with a second line that shows only while there's something to say (decision 48). A row under the pointer takes the row hover fill, and a selected row the selection fill, both with an 8-point radius. The agent's mark sits in a 24-point column at the right of the row, and the row's commands replace it on hover.
 - **Repository name:** in the title row, at 13 points semibold after its folder icon, with a chevron. It takes the icon button's hover fill in a 32-point box and opens a menu of the worktrees. After a 16-point separator come the counts of agents, each a 14-point mark and 13-point words that are Agent Amber while one waits (decision 176).
-- **Worktree rows:** history's first rows, 28 points tall, one for each worktree with something going on. Each has a hollow dot, a line in its lane's color down to its commit, the branch's badge, and its words at 13 points: amber for an agent that waits, red for conflicts and gray otherwise (decision 176).
+- **Worktree rows:** history's first rows, 28 points tall, one for each worktree with something going on. Each has a hollow dot, a line down to its commit in the color of that commit's line, the branch's badge, and its words at 13 points: amber for an agent that waits, red for conflicts and gray otherwise (decision 176).
 - **Refs card:** 476 points wide, with a 44-point field at its top, 32-point headings, 28-point rows, and a 42-point foot of plain buttons (decision 176).
 - **Branch bar:** 44 points on white, on one line at 13 points as in the sidebar: the branch's name, then how far it is from its upstream in gray and lowercase, then an 18-point separator and the agent's name and a colon before its words in gray. A section that opens a popover or a menu gets the icon button's hover fill under the pointer, in a 32-point box with an 8-point radius and 8 points of padding, and the pressed fill while its popover is open (decision 138).
 - **Menus:** commands are 28 points tall at 13 points, with a highlight inset 6 points and rounded 9. Branch names in menus are bold rather than marked with an icon (decision 77).
 
 ### Commit Graph
 
-The graph is drawn in AppKit, in columns 12 points apart, up to 10 columns wide. Lines are 1.5 points wide with round caps and run down to their parent in their lane's color (decision 42). A commit is a dot with a 4-point radius. The commit `HEAD` is on has a 6-point ring in Current Branch Green, and lines stop short of the ring. A worktree's row has a hollow dot and gray words, and its line runs down to the commit it's on. Commits the checked-out branch is missing, which a pull would bring in, are drawn with their lines and dots at 35% opacity. Lines that are cut short end in small arrows.
+The graph is drawn in AppKit, in columns 12 points apart, up to 10 columns wide. Lines are 1.5 points wide with round caps and run down to their parent in their branch's color (decisions 42 and 199). A commit is a dot with a 4-point radius. The commit `HEAD` is on has a 6-point ring in Current Branch Green, and lines stop short of the ring. A worktree's row has a hollow dot and gray words, and its line runs down to the commit it's on. Commits the checked-out branch is missing, which a pull would bring in, are drawn with their lines and dots at 35% opacity. Lines that are cut short end in small arrows.
 
 ### Agent Mark and Agent Line
 

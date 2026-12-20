@@ -2,6 +2,7 @@ import AppKit
 import Testing
 @testable import CommitGraph
 @testable import HistoryUI
+import ThemeUI
 
 /// The row for the commit `HEAD` is on, which has a ring around its dot and bold
 /// text, so that it's clear where the worktree is.
@@ -25,7 +26,7 @@ struct CurrentCommitRowTests {
         static let origin: CGFloat = 8
         let image: NSBitmapImageRep
 
-        init(_ row: LaneLayout.Row, isHollow: Bool = false, isCurrent: Bool, ringColor: NSColor = GitColors.remote(nil).mark, isImmutable: Bool = false) throws {
+        init(_ row: LaneLayout.Row, isHollow: Bool = false, isCurrent: Bool, ringColor: NSColor = GitColors.branch(.gray).mark, isImmutable: Bool = false) throws {
             // Wide enough for the most columns a graph shows, and past them.
             let width = 160
             image = try #require(NSBitmapImageRep(

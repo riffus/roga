@@ -94,7 +94,7 @@ struct LaneLayoutTests {
     func runsABranchDownToTheCommitItLeftFrom(branchFirst: Bool) throws {
         // merge has parents a and b, which both have the parent base.
         let (graph, merge, a, b, base) = try branchAndMerge()
-        var layout = LaneLayout(graph: graph)
+        var layout = LaneLayout(graph: graph, branches: LaneLayout.Branches(main: [merge]))
         try layout.append(branchFirst ? [merge, b, a, base] : [merge, a, b, base], isComplete: true)
         try checkLines(layout, names: ["branch and merge"])
 
@@ -131,7 +131,7 @@ struct LaneLayoutTests {
             commit(1), commit(2, parents: [1]), commit(3, parents: [2]), commit(4, parents: [2, 3]),
             commit(5, parents: [1]), commit(6, parents: [5]), commit(7, parents: [6, 2]), commit(8, parents: [4, 7]),
         ])
-        let layout = try laidOut([8, 7, 6, 5, 4, 3, 2, 1], in: graph)
+        let layout = try laidOut([8, 7, 6, 5, 4, 3, 2, 1], in: graph, main: 8)
         try checkLines(layout, names: ["two merges of one commit"])
 
         #expect(layout.width == 4)
@@ -168,42 +168,42 @@ struct LaneLayoutTests {
         // A main line of 150 commits, and a branch from its first commit.
         let graph = try CommitGraph(format: .sha1).adding(chain(1...150) + [commit(1000, parents: [1])])
         let positions = try ([1000] + (1...150).reversed()).map { try #require(graph.position(of: id($0))) }
-        var layout = LaneLayout(graph: graph)
+        var layout = LaneLayout(graph: graph, branches: LaneLayout.Branches(main: [positions[1]]))
         try layout.append(positions, isComplete: true)
 
-        #expect(layout.row(0) == LaneLayout.Row(column: 0, color: 0, lines: [
+        #expect(layout.row(0) == LaneLayout.Row(column: 0, color: 7, lines: [
+            Line(top: .commit, bottom: .column(0), color: 7),
+        ]))
+        #expect(layout.row(1) == LaneLayout.Row(column: 1, color: 0, lines: [
+            Line(top: .column(0), bottom: .column(0), color: 7),
+            Line(top: .commit, bottom: .column(1), color: 0),
+        ]))
+        #expect(layout.row(2) == LaneLayout.Row(column: 1, color: 0, lines: [
+            Line(top: .column(1), bottom: .commit, color: 0),
+            Line(top: .commit, bottom: .column(1), color: 0),
+            Line(top: .column(0), bottom: .cut(0), color: 7),
+        ]))
+        #expect(layout.row(3) == LaneLayout.Row(column: 1, color: 0, lines: [
+            Line(top: .column(1), bottom: .commit, color: 0),
             Line(top: .commit, bottom: .column(0), color: 0),
         ]))
-        #expect(layout.row(1) == LaneLayout.Row(column: 1, color: 1, lines: [
-            Line(top: .column(0), bottom: .column(0), color: 0),
-            Line(top: .commit, bottom: .column(1), color: 1),
+        #expect(layout.row(4) == LaneLayout.Row(column: 0, color: 0, lines: [
+            Line(top: .column(0), bottom: .commit, color: 0),
+            Line(top: .commit, bottom: .column(0), color: 0),
         ]))
-        #expect(layout.row(2) == LaneLayout.Row(column: 1, color: 1, lines: [
-            Line(top: .column(1), bottom: .commit, color: 1),
-            Line(top: .commit, bottom: .column(1), color: 1),
-            Line(top: .column(0), bottom: .cut(0), color: 0),
+        #expect(layout.row(148) == LaneLayout.Row(column: 0, color: 0, lines: [
+            Line(top: .column(0), bottom: .commit, color: 0),
+            Line(top: .commit, bottom: .column(0), color: 0),
+            Line(top: .cut(1), bottom: .column(1), color: 7),
         ]))
-        #expect(layout.row(3) == LaneLayout.Row(column: 1, color: 1, lines: [
-            Line(top: .column(1), bottom: .commit, color: 1),
-            Line(top: .commit, bottom: .column(0), color: 1),
+        #expect(layout.row(149) == LaneLayout.Row(column: 0, color: 0, lines: [
+            Line(top: .column(1), bottom: .column(1), color: 7),
+            Line(top: .column(0), bottom: .commit, color: 0),
+            Line(top: .commit, bottom: .column(0), color: 0),
         ]))
-        #expect(layout.row(4) == LaneLayout.Row(column: 0, color: 1, lines: [
-            Line(top: .column(0), bottom: .commit, color: 1),
-            Line(top: .commit, bottom: .column(0), color: 1),
-        ]))
-        #expect(layout.row(148) == LaneLayout.Row(column: 0, color: 1, lines: [
-            Line(top: .column(0), bottom: .commit, color: 1),
-            Line(top: .commit, bottom: .column(0), color: 1),
-            Line(top: .cut(1), bottom: .column(1), color: 0),
-        ]))
-        #expect(layout.row(149) == LaneLayout.Row(column: 0, color: 1, lines: [
-            Line(top: .column(1), bottom: .column(1), color: 0),
-            Line(top: .column(0), bottom: .commit, color: 1),
-            Line(top: .commit, bottom: .column(0), color: 1),
-        ]))
-        #expect(layout.row(150) == LaneLayout.Row(column: 0, color: 1, lines: [
-            Line(top: .column(0), bottom: .commit, color: 1),
-            Line(top: .column(1), bottom: .commit, color: 0),
+        #expect(layout.row(150) == LaneLayout.Row(column: 0, color: 0, lines: [
+            Line(top: .column(0), bottom: .commit, color: 0),
+            Line(top: .column(1), bottom: .commit, color: 7),
         ]))
         #expect(layout.width == 2)
     }
@@ -216,7 +216,7 @@ struct LaneLayoutTests {
         let graph = try CommitGraph(format: .sha1).adding(chain(1...3) + chain(11...15) + chain(21...25))
         let numbers = [3, 15, 25, 2, 14, 24, 1, 13, 23, 12, 22, 11, 21]
         let positions = try numbers.map { try #require(graph.position(of: id($0))) }
-        var layout = LaneLayout(graph: graph)
+        var layout = LaneLayout(graph: graph, branches: LaneLayout.Branches(main: [positions[0]]))
         try layout.append(positions, isComplete: true)
         try checkLines(layout, names: ["gaps"])
         #expect(positions.indices.map { layout.row($0).column } == [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 0, 1])
@@ -234,15 +234,16 @@ struct LaneLayoutTests {
         #expect(layout.width == 3)
     }
 
-    /// A new lane takes its column's color unless a lane beside it already
-    /// has that color, which happens once lanes have stepped left.
+    /// A new lane that's no branch's takes its column's color unless a lane
+    /// beside it already has that color, which happens once lanes have
+    /// stepped left.
     @Test func givesANewLaneAColorItsNeighborsDontHave() throws {
         // Three lines side by side. The left one ends, the other two step
         // left, and an unrelated commit takes the third column.
         let graph = try CommitGraph(format: .sha1).adding(
             chain(1...2) + chain(11...13) + chain(21...23) + [commit(31)]
         )
-        let layout = try laidOut([2, 13, 23, 1, 12, 22, 31, 11, 21], in: graph)
+        let layout = try laidOut([2, 13, 23, 1, 12, 22, 31, 11, 21], in: graph, main: 2)
         try checkLines(layout, names: ["a new lane beside one that stepped left"])
         #expect((0..<9).map { layout.row($0).column } == [0, 1, 2, 0, 1, 2, 2, 0, 1])
         #expect(layout.row(6).color == 3)
@@ -259,7 +260,7 @@ struct LaneLayoutTests {
             commit(1), commit(2, parents: [1]), commit(3), commit(4, parents: [3]),
             commit(5, parents: [3]), commit(6, parents: [5]),
         ])
-        var layout = try laidOut([2, 6, 4, 1, 5, 3], in: graph)
+        var layout = try laidOut([2, 6, 4, 1, 5, 3], in: graph, main: 2)
         try checkLines(layout, names: ["the line from a dot steps left"])
         #expect(layout.row(4) == LaneLayout.Row(column: 1, color: 1, lines: [
             Line(top: .column(2), bottom: .column(2), color: 2),
@@ -277,7 +278,7 @@ struct LaneLayoutTests {
             commit(1), commit(2, parents: [1]), commit(3), commit(4, parents: [3]),
             commit(5, parents: [3]), commit(6, parents: [5]),
         ])
-        layout = try laidOut([2, 4, 6, 1, 5, 3], in: graph)
+        layout = try laidOut([2, 4, 6, 1, 5, 3], in: graph, main: 2)
         try checkLines(layout, names: ["a lane steps left beside a dot"])
         #expect(layout.row(4) == LaneLayout.Row(column: 2, color: 2, lines: [
             Line(top: .column(2), bottom: .commit, color: 2),
@@ -290,7 +291,7 @@ struct LaneLayoutTests {
             [commit(1), commit(2, parents: [1]), commit(3), commit(4, parents: [3]), commit(5, parents: [4])]
                 + chain(101...210)
         )
-        layout = try laidOut([2, 5, 1, 4] + Array((101...210).reversed()) + [3], in: graph)
+        layout = try laidOut([2, 5, 1, 4] + Array((101...210).reversed()) + [3], in: graph, main: 2)
         try checkLines(layout, names: ["a cut line next to a free column"])
         #expect(layout.row(3) == LaneLayout.Row(column: 1, color: 1, lines: [
             Line(top: .column(1), bottom: .commit, color: 1),
@@ -349,7 +350,7 @@ struct LaneLayoutTests {
             commit(1), commit(2), commit(3, parents: [1, 2, 1, 2]),
         ])
         let positions = try [3, 2, 1].map { try #require(graph.position(of: id($0))) }
-        var layout = LaneLayout(graph: graph)
+        var layout = LaneLayout(graph: graph, branches: LaneLayout.Branches(main: [positions[0]]))
         try layout.append(positions, isComplete: true)
         #expect(layout.row(0).lines == [
             Line(top: .commit, bottom: .column(0), color: 0),
@@ -357,10 +358,161 @@ struct LaneLayoutTests {
         ])
     }
 
+    // MARK: - Branches' colors
+
+    /// The default branch's line is one color from its newest commit down, in
+    /// whichever column it is, and a branch made from it changes color where it
+    /// left (decision 199).
+    @Test func theDefaultBranchHasAColorOfItsOwn() throws {
+        // main is 1 to 3, and 11 and 12 go on from it in the first column.
+        let graph = try CommitGraph(format: .sha1).adding(chain(1...3) + [commit(11, parents: [3]), commit(12, parents: [11])])
+        let layout = try laidOut([12, 11, 3, 2, 1], in: graph, main: 3, names: [12: "feature"])
+        try checkLines(layout, names: ["a branch ahead of the default one"])
+        let feature = LaneLayout.color(ofBranch: "feature")
+        #expect((0..<5).map { layout.row($0).column } == [0, 0, 0, 0, 0])
+        #expect((0..<5).map { layout.row($0).color } == [feature, feature, 0, 0, 0])
+        // The branch's line comes into main's newest commit in its own color.
+        #expect(layout.row(2).lines == [
+            Line(top: .column(0), bottom: .commit, color: feature),
+            Line(top: .commit, bottom: .column(0), color: 0),
+        ])
+        #expect(layout.color(of: try #require(graph.position(of: id(11)))) == feature)
+        #expect(layout.color(of: try #require(graph.position(of: id(2)))) == 0)
+    }
+
+    /// The default branch's newest commits here and on the remote are both on
+    /// its line, when one is behind the other and when each has its own.
+    @Test func theDefaultBranchIsOneColorHereAndOnTheRemote() throws {
+        let graph = try CommitGraph(format: .sha1).adding(chain(1...4) + [commit(21, parents: [2])])
+        let position = { (number: Int) in try #require(graph.position(of: id(number))) }
+        for (tips, rows, expected) in [([2, 4], [4, 3, 2, 1], [0, 0, 0, 0]), ([21, 4], [4, 21, 3, 2, 1], [0, 0, 0, 0, 0])] {
+            var layout = LaneLayout(graph: graph, branches: LaneLayout.Branches(main: try tips.map(position)))
+            try layout.append(try rows.map(position), isComplete: true)
+            try checkLines(layout, names: ["the default branch and its upstream"])
+            #expect(rows.indices.map { layout.row($0).color } == expected)
+        }
+    }
+
+    /// Only the default branch's own line has its color: not the line that
+    /// brings it into another branch, nor a first column with another in it.
+    @Test func noOtherLineHasTheDefaultBranchsColor() throws {
+        // 12 merges main's newest commit, 3, into a branch from 2.
+        let graph = try CommitGraph(format: .sha1).adding(chain(1...3) + [commit(11, parents: [2]), commit(12, parents: [11, 3])])
+        let layout = try laidOut([12, 3, 11, 2, 1], in: graph, main: 3, names: [3: "main", 12: "feature"])
+        try checkLines(layout, names: ["main merged into a branch"])
+        #expect(layout.row(0).lines.allSatisfy { $0.color != 0 })
+        #expect(layout.row(1).color == 0)
+        #expect(layout.row(1).lines.first { $0.bottom == .commit }?.color != 0)
+        // Without a default branch, nothing has it.
+        let none = try laidOut([12, 3, 11, 2, 1], in: graph)
+        #expect((0..<5).allSatisfy { none.row($0).color != 0 && none.row($0).lines.allSatisfy { $0.color != 0 } })
+    }
+
+    /// A branch made from another has its own color down to the other's newest
+    /// commit, and a merged branch has its color from the merge down.
+    @Test func eachBranchHasTheColorItsNamePicks() throws {
+        // 22 is the newest of b, made from a's newest, 12. a was merged into
+        // main in 4.
+        let graph = try CommitGraph(format: .sha1).adding(
+            chain(1...3) + [commit(11, parents: [1]), commit(12, parents: [11]), commit(4, parents: [3, 12]), commit(22, parents: [12])]
+        )
+        let (a, b) = (LaneLayout.color(ofBranch: "feed-retries"), LaneLayout.color(ofBranch: "storm-digest"))
+        #expect(a != b)
+        let layout = try laidOut([4, 22, 12, 11, 3, 2, 1], in: graph, main: 4, names: [12: "feed-retries", 22: "storm-digest"])
+        try checkLines(layout, names: ["a branch on another"])
+        #expect((0..<7).map { layout.row($0).color } == [0, b, a, a, 0, 0, 0])
+        #expect(layout.row(0).lines.contains { $0.top == .commit && $0.color == a })
+    }
+
+    /// Two branches side by side whose names pick one color don't share it,
+    /// and the one drawn first keeps it.
+    @Test func twoBranchesSideBySideDiffer() throws {
+        let names = (0...).lazy.map { "branch-\($0)" }
+        let color = LaneLayout.color(ofBranch: "branch-0")
+        let other = try #require(names.dropFirst().first { LaneLayout.color(ofBranch: $0) == color })
+        let graph = try CommitGraph(format: .sha1).adding(chain(1...2) + [commit(11, parents: [1]), commit(12, parents: [1])])
+        let layout = try laidOut([2, 11, 12, 1], in: graph, main: 2, names: [11: "branch-0", 12: other])
+        try checkLines(layout, names: ["two branches that pick one color"])
+        #expect(layout.row(1).color == color)
+        #expect(layout.row(2).color != color)
+        #expect(layout.row(2).color != 0)
+    }
+
+    /// A branch keeps its color when another comes and goes, unless the two
+    /// are side by side with one color. These names pick different ones.
+    @Test func aBranchKeepsItsColorWhenAnotherArrives() throws {
+        let graph = try CommitGraph(format: .sha1).adding(chain(1...2) + [commit(11, parents: [1]), commit(12, parents: [1])])
+        let before = try laidOut([2, 11, 1], in: graph, main: 2, names: [11: "feed-retries"])
+        let after = try laidOut([2, 12, 11, 1], in: graph, main: 2, names: [11: "feed-retries", 12: "storm-digest"])
+        #expect(before.row(1).column != after.row(2).column)
+        #expect(before.row(1).color == after.row(2).color)
+    }
+
+    /// Every name picks one of the colors that aren't the default branch's, and
+    /// the same one in every launch.
+    @Test func aNamePicksAColorThatStays() {
+        let colors = (0..<200).map { LaneLayout.color(ofBranch: "tm/branch-\($0)") }
+        #expect(Set(colors) == Set(1..<LaneLayout.colors))
+        #expect(LaneLayout.color(ofBranch: "main") == 7)
+        #expect((0..<16).map(LaneLayout.color(ofColumn:)) == [7, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6, 7, 1])
+    }
+
+    /// In a whole history, the default branch's color is on its line of first
+    /// parents and nowhere else.
+    @Test(arguments: Fixture.History.allCases, [HistoryOrder.Sort.date, .topological])
+    func onlyTheDefaultBranchsFirstParentsHaveItsColor(_ history: Fixture.History, _ sort: HistoryOrder.Sort) async throws {
+        let repository = try await history.repository()
+        let graph = try await history.graph()
+        let names = HistoryOrderTests.tipSets[4]
+        let tips = try await resolve(names, in: repository).map { try #require(graph.position(of: $0)) }
+        let main = try #require(zip(names, tips).first { $0.0 == "main" }?.1)
+        var order = try HistoryOrder(graph: graph, tips: tips, sort: sort)
+        let rows = try order.next(Int.max)
+        let branches = LaneLayout.Branches(main: [main], names: Dictionary(zip(tips, names), uniquingKeysWith: { first, _ in first }))
+        var layout = LaneLayout(graph: graph, branches: branches)
+        try layout.append(rows, isComplete: true)
+        try checkLines(layout, names: names)
+
+        var onMain: Set<CommitGraph.Position> = []
+        var next: CommitGraph.Position? = main
+        while let commit = next {
+            onMain.insert(commit)
+            next = try graph.parent(of: commit, at: 0)
+        }
+        #expect(onMain.count > 1)
+        for (index, commit) in rows.enumerated() {
+            #expect((layout.row(index).color == LaneLayout.mainColor) == onMain.contains(commit), "row \(index)")
+        }
+    }
+
+    /// Reading the branches from refs: a branch here goes before a remote's,
+    /// and a remote's goes by its name there.
+    @Test func readsBranchesFromRefs() throws {
+        let graph = try CommitGraph(format: .sha1).adding(chain(1...5))
+        func ref(_ name: String, _ number: Int, upstream: String? = nil, symbolicTarget: String? = nil) -> Ref {
+            Ref(name: name, target: id(number), symbolicTarget: symbolicTarget, upstream: upstream)
+        }
+        let refs = RefList(refs: [
+            ref("refs/heads/fix", 4),
+            ref("refs/heads/main", 1, upstream: "refs/remotes/origin/main"),
+            ref("refs/remotes/origin/HEAD", 2, symbolicTarget: "refs/remotes/origin/main"),
+            ref("refs/remotes/origin/early", 4),
+            ref("refs/remotes/origin/main", 2),
+            ref("refs/remotes/origin/tm/fix", 3),
+            ref("refs/tags/v1", 5),
+        ])
+        let branches = LaneLayout.Branches(refs, in: graph)
+        let position = { (number: Int) in try #require(graph.position(of: id(number))) }
+        #expect(branches.main == [try position(1), try position(2)])
+        #expect(branches.names == [
+            try position(1): "main", try position(2): "main", try position(3): "tm/fix", try position(4): "fix",
+        ])
+    }
+
     // MARK: - Helpers
 
     /// Checks that the lines of every row continue in the next one, in the
-    /// same color, and that following the lines down from each commit's dot
+    /// same color as they crossed into it, and that following the lines down from each commit's dot
     /// reaches its parents: directly when they're close, and through an arrow
     /// when they're far enough below for the line to be cut. A line that ends
     /// at a dot comes from above it or from the right. A commit with a child
@@ -392,8 +544,9 @@ struct LaneLayoutTests {
                     }
                 }
             }
-            for line in row.lines where line.top == .column(row.column) && line.bottom == .commit
-                || line.top == .commit && line.bottom == .column(row.column) {
+            // The line into the dot can be the color of another branch, which
+            // the commit's own starts from.
+            for line in row.lines where line.top == .commit && line.bottom == .column(row.column) {
                 #expect(line.color == row.color, "row \(index) from \(names)")
             }
             #expect(!row.lines.contains { $0.top == .column(row.column) && $0.bottom == .column(row.column) })
@@ -468,8 +621,13 @@ struct LaneLayoutTests {
         return cuts
     }
 
-    private func laidOut(_ numbers: [Int], in graph: CommitGraph) throws -> LaneLayout {
-        var layout = LaneLayout(graph: graph)
+    /// Lays out commits by their numbers, with the default branch's newest and
+    /// the names of other branches' newest by theirs.
+    private func laidOut(_ numbers: [Int], in graph: CommitGraph, main: Int? = nil, names: [Int: String] = [:]) throws -> LaneLayout {
+        func position(_ number: Int) throws -> CommitGraph.Position { try #require(graph.position(of: id(number))) }
+        var branches = LaneLayout.Branches(main: try main.map { [try position($0)] } ?? [])
+        for (number, name) in names { branches.names[try position(number)] = name }
+        var layout = LaneLayout(graph: graph, branches: branches)
         try layout.append(try numbers.map { try #require(graph.position(of: id($0))) }, isComplete: true)
         return layout
     }

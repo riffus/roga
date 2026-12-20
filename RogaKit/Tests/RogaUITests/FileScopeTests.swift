@@ -96,6 +96,12 @@ struct FileScopeTests {
         // A row of a file's history is one straight line.
         #expect(model.rowContent(2).lanes?.column == 0)
         #expect(model.rowContent(2).lanes?.lines.count == 2)
+        // The line has the color of the one HEAD is on in all of history, which
+        // is the default branch's here (decision 199).
+        #expect((0..<4).allSatisfy { row in
+            guard let lanes = model.rowContent(row).lanes else { return false }
+            return lanes.color == LaneLayout.mainColor && lanes.lines.allSatisfy { $0.color == LaneLayout.mainColor }
+        })
         #expect(model.rowContent(3).lanes?.lines.count == 1)
     }
 

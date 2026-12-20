@@ -4,6 +4,7 @@ import IconUI
 import MenuUI
 import RepositoryEngine
 import SwiftUI
+import ThemeUI
 import TooltipUI
 
 /// The branch after the repository's name in the title row, or at the start of
@@ -62,12 +63,11 @@ struct BranchControl: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let line = Self.upstreamWords(branch: branch, worktree: worktree)
             let pieces = Self.pieces(branch: branch, worktree: worktree)
-            let slot = branch.upstreamSlot
             Button {
                 showsRefs.wrappedValue.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    label(line: line, pieces: pieces, slot: slot, showsUpstream: !isInTitleRow)
+                    label(line: line, pieces: pieces, showsUpstream: !isInTitleRow)
                     if isInTitleRow {
                         Icon.chevronDown.image
                             .font(.system(size: 11))
@@ -118,14 +118,14 @@ struct BranchControl: View {
     }
 
     /// The icon, the name, and what's said about the branch after it.
-    private func label(line: String, pieces: [BranchModel.LinePiece]?, slot: Int?, showsUpstream: Bool) -> some View {
+    private func label(line: String, pieces: [BranchModel.LinePiece]?, showsUpstream: Bool) -> some View {
         HStack(spacing: 0) {
-            // As big as the branch's icon in the refs card, and in its
-            // upstream's remote's color, as there (decision 134). In a jj
-            // workspace it's the working copy, `@` in jj log.
+            // As big as the branch's icon in the refs card, and in its line's
+            // color, as there (decision 200). In a jj workspace it's the
+            // working copy, `@` in jj log, which is gray.
             (jj == nil ? Icon.branch : Icon.workingCopy).image
                 .font(.system(size: RefIcon.size))
-                .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
+                .foregroundStyle(Palette.icon(jj == nil ? model.currentBranchTint : .gray))
                 .padding(.trailing, 5)
             name
                 .layoutPriority(1)
@@ -148,8 +148,8 @@ struct BranchControl: View {
 
     /// How far the branch is from its upstream, after its name, with the lock
     /// of a locked worktree before it. The first counts come first and stay
-    /// whole, and each remote's branch follows its remote's cloud, filled for
-    /// the upstream, which the branch tracks. Past that, the line gives way
+    /// whole, and each remote's branch follows a cloud, filled for the
+    /// upstream, which the branch tracks. Past that, the line gives way
     /// from its end. Each cloud ends on the words' baseline.
     @ViewBuilder private func upstream(line: String, pieces: [BranchModel.LinePiece]?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
@@ -165,9 +165,9 @@ struct BranchControl: View {
                     case .words(let words):
                         Text(words)
                             .layoutPriority(index == 0 ? 1 : -Double(index))
-                    case .remote(let name, let slot, let isTracked):
+                    case .remote(let name, let isTracked):
                         CloudMark(isFilled: isTracked)
-                            .foregroundStyle(Palette.remote(slot).mark)
+                            .foregroundStyle(Palette.cloud(isTracked: isTracked))
                             .frame(width: 12, height: 12)
                             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - $0.height * Cloud.bottomInset }
                             .padding(.trailing, 3)

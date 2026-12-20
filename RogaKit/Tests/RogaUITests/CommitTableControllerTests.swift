@@ -5,6 +5,7 @@ import Testing
 import GitCore
 @testable import HistoryUI
 import MenuUI
+import ThemeUI
 
 /// Lets the run loop turn until the list has sent the report it holds back until
 /// the frame that shows the selection has been drawn. It waits for the report
@@ -567,37 +568,64 @@ struct CommitTableBadgeTests {
         #expect(content.spokenText == "A subject, fix, in sync with origin/fix, Ana, Today, abcd1234, Why it changed.")
     }
 
-    @Test func aRemotesBranchShowsItsNameBeforeItsRemote() {
+    @Test func aRemotesBranchShowsItsNameWithoutItsRemote() {
         let remote = Badge(title: "origin/tm/fix", kind: .remoteBranch, refName: "refs/remotes/origin/tm/fix")
-        #expect(remote.nameAndRemote.name == "tm/fix")
-        #expect(remote.nameAndRemote.remote == "origin")
+        #expect(remote.shownName == "tm/fix")
         // Everywhere that names it in words still has the whole name.
         #expect(remote.spokenTitle == "origin/tm/fix, not tracked here")
-        #expect(Badge(title: "tm/fix", kind: .branch).nameAndRemote.remote == nil)
-        #expect(Badge(title: "release/1.0", kind: .tag).nameAndRemote.name == "release/1.0")
-        // Once its color says which remote it's on, it doesn't name it.
-        let colored = remote.colored(by: RemoteOrder(["origin", "upstream"]))
-        #expect(colored.nameAndRemote.name == "tm/fix")
-        #expect(colored.nameAndRemote.remote == nil)
-        #expect(colored.spokenTitle == "origin/tm/fix, not tracked here")
+        #expect(Badge(title: "tm/fix", kind: .branch).shownName == "tm/fix")
+        #expect(Badge(title: "release/1.0", kind: .tag).shownName == "release/1.0")
     }
 
-    /// A local branch takes the color of the remote its upstream is on, wherever
-    /// the upstream is, and a remote's branch its own remote's (decision 134).
-    @Test func aBadgeTakesItsRemotesColor() {
-        let order = RemoteOrder(["upstream", "origin", "backup"])
-        let tracking = Badge(title: "fix", kind: .branch, refName: "refs/heads/fix", tracks: "refs/remotes/upstream/fix").colored(by: order)
-        #expect(tracking.colors.slot == 2)
-        // Its upstream is on another commit, so it has no cloud here.
-        #expect(tracking.colors.clouds.isEmpty)
-        #expect(Badge(title: "fix", kind: .branch, refName: "refs/heads/fix").colored(by: order).colors.slot == nil)
+    /// A branch here takes the color of its line, faint while no remote has it,
+    /// and nothing else takes a color (decision 200).
+    @Test func aLocalBranchsBadgeTakesItsTint() {
+        typealias Look = CommitCellView.BadgeLook
+        func look(_ kind: Badge.Kind, _ tint: BranchTint) -> Look {
+            var badge = Badge(title: "fix", kind: kind)
+            badge.tint = tint
+            return Look.of(badge)
+        }
+        for lane in 0..<LaneLayout.colors {
+            for tint in [BranchTint(lane: lane), BranchTint(lane: lane, isFaint: true)] {
+                let colors = GitColors.branch(tint)
+                #expect(look(.branch, tint).edge === colors.edge)
+                #expect(look(.branch, tint).text === colors.text)
+                #expect(look(.currentBranch, tint).fill === colors.fill)
+                #expect(look(.currentBranch, tint).text === colors.onFill)
+            }
+        }
+        // A fill too pale to stand on its own has an edge.
+        #expect(look(.currentBranch, BranchTint(lane: 3)).edge === GitColors.branch(BranchTint(lane: 3)).fill)
+        #expect(look(.currentBranch, BranchTint(lane: 3, isFaint: true)).edge === GitColors.branch(BranchTint(lane: 3, isFaint: true)).edge)
+        // These are gray, whatever line they're on.
+        for kind in [Badge.Kind.remoteBranch, .tag, .detachedHead, .otherDetachedHead, .currentWorkspace, .workspace] {
+            #expect(look(kind, BranchTint(lane: 3)).edge === look(kind, .gray).edge)
+            #expect(look(kind, BranchTint(lane: 3)).text === look(kind, .gray).text)
+        }
+    }
 
+    /// The ring around `HEAD`'s dot has the line's color, like the dot, even for
+    /// a branch that no remote has. Off a branch, it's gray.
+    @Test func theRingTakesTheCurrentBranchsLine() {
+        func ring(_ badges: [Badge]) -> BranchTint { CommitRowContent(shortID: "a", badges: badges).ringTint }
+        var other = Badge(title: "main", kind: .branch)
+        other.tint = BranchTint(lane: 0)
+        var here = Badge(title: "fix", kind: .currentBranch)
+        here.tint = BranchTint(lane: 4, isFaint: true)
+        #expect(ring([other, here]) == BranchTint(lane: 4))
+        #expect(ring([other, Badge(title: "HEAD", kind: .detachedHead)]) == .gray)
+    }
+
+    /// A branch's clouds are filled for the remotes' branches it tracks, and
+    /// each remote but origin has a letter after its cloud (decision 200).
+    @Test func aBadgesCloudsSayWhichRemotesTheyAre() {
+        let order = RemoteOrder(["upstream", "origin", "backup"])
         let here = Badge(
             title: "main", kind: .currentBranch, refName: "refs/heads/main", upstream: "refs/remotes/origin/main",
-            otherRemoteBranches: ["refs/remotes/upstream/main"], tracks: "refs/remotes/origin/main"
-        ).colored(by: order)
-        #expect(here.colors.slot == 0)
-        #expect(here.colors.clouds == [0, 2])
+            otherRemoteBranches: ["refs/remotes/upstream/main"]
+        ).ordered(by: order)
+        #expect(here.cloudLetters == [nil, "u"])
         #expect(here.isCloudFilled(0))
         #expect(!here.isCloudFilled(1))
         // A jj bookmark that tracks its copy on another remote too fills
@@ -606,22 +634,19 @@ struct CommitTableBadgeTests {
         both.tracked = ["refs/remotes/upstream/main"]
         #expect(both.isCloudFilled(0) && both.isCloudFilled(1))
 
-        let tracked = Badge(title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix", tracked: ["refs/remotes/backup/fix"]).colored(by: order)
-        #expect(tracked.colors.slot == 1)
-        #expect(tracked.colors.clouds == [1])
+        let tracked = Badge(title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix", tracked: ["refs/remotes/backup/fix"]).ordered(by: order)
+        #expect(tracked.cloudLetters == ["b"])
         #expect(tracked.isCloudFilled(0))
         #expect(tracked.spokenTitle == "backup/fix, tracked by a branch here")
-        let untracked = Badge(title: "backup/old", kind: .remoteBranch, refName: "refs/remotes/backup/old").colored(by: order)
+        let untracked = Badge(title: "backup/old", kind: .remoteBranch, refName: "refs/remotes/backup/old").ordered(by: order)
         #expect(!untracked.isCloudFilled(0))
-
-        #expect(Badge(title: "v1", kind: .tag, refName: "refs/tags/v1").colored(by: order).colors.slot == nil)
-        #expect(Badge(title: "HEAD", kind: .detachedHead).colored(by: order).colors.slot == nil)
-        // The ring around HEAD's dot takes the current branch's color.
-        #expect(CommitRowContent(shortID: "a", badges: [tracking, here]).currentSlot == 0)
+        // With one remote, there's nothing to tell apart.
+        let only = Badge(title: "fix", kind: .branch, refName: "refs/heads/fix", upstream: "refs/remotes/backup/fix").ordered(by: RemoteOrder(["backup"]))
+        #expect(only.cloudLetters == [nil])
     }
 
-    /// A badge for more than one remote's branch puts them in the order remotes
-    /// take colors in, is named for the first, and has a cloud for each, filled
+    /// A badge for more than one remote's branch puts them in the remotes'
+    /// order, is named for the first, and has a cloud for each, filled
     /// for the ones a branch here tracks (decision 135).
     @Test func aBadgeForRemotesBranchesOfOneNameTakesTheRemotesOrder() {
         let order = RemoteOrder(["upstream", "origin", "backup"])
@@ -629,67 +654,65 @@ struct CommitTableBadgeTests {
             title: "backup/fix", kind: .remoteBranch, refName: "refs/remotes/backup/fix",
             otherRemoteBranches: ["refs/remotes/origin/fix", "refs/remotes/upstream/fix"],
             tracked: ["refs/remotes/upstream/fix"]
-        ).colored(by: order)
+        ).ordered(by: order)
         #expect(badge.refName == "refs/remotes/origin/fix")
         #expect(badge.title == "origin/fix")
         #expect(badge.otherRemoteBranches == ["refs/remotes/backup/fix", "refs/remotes/upstream/fix"])
         #expect(badge.cloudCount == 3)
-        #expect(badge.colors.slot == 0)
-        #expect(badge.colors.clouds == [0, 1, 2])
+        #expect(badge.cloudLetters == [nil, "b", "u"])
         #expect((0..<3).map(badge.isCloudFilled) == [false, false, true])
-        #expect(badge.nameAndRemote.name == "fix")
-        #expect(badge.nameAndRemote.remote == nil)
+        #expect(badge.shownName == "fix")
         #expect(badge.spokenTitle == "upstream/fix, tracked by a branch here, and origin/fix and backup/fix, not tracked here")
 
         let untracked = Badge(
             title: "origin/fix", kind: .remoteBranch, refName: "refs/remotes/origin/fix", otherRemoteBranches: ["refs/remotes/upstream/fix"]
-        ).colored(by: order)
+        ).ordered(by: order)
         #expect(untracked.spokenTitle == "origin/fix and upstream/fix, not tracked here")
         // The row's dialog for deleting branches lists each of them.
         #expect(CommitRowContent(shortID: "a", badges: [badge]).branches == ["refs/remotes/backup/fix", "refs/remotes/origin/fix", "refs/remotes/upstream/fix"])
     }
 
     /// A branch whose upstream is on another commit has an outlined cloud for
-    /// each other remote's branch of its name here, in the order remotes take
-    /// colors in, and its color stays its upstream's (decision 135).
+    /// each other remote's branch of its name here, in the remotes' order
+    /// (decision 135).
     @Test func aBranchWhoseUpstreamIsElsewhereHasOnlyOutlinedClouds() {
         let order = RemoteOrder(["ng", "ado", "backup"])
         let badge = Badge(
             title: "main", kind: .currentBranch, refName: "refs/heads/main",
-            otherRemoteBranches: ["refs/remotes/backup/main", "refs/remotes/ado/main"], tracks: "refs/remotes/ng/main"
-        ).colored(by: order)
+            otherRemoteBranches: ["refs/remotes/backup/main", "refs/remotes/ado/main"]
+        ).ordered(by: order)
         #expect(badge.otherRemoteBranches == ["refs/remotes/ado/main", "refs/remotes/backup/main"])
-        #expect(badge.colors.slot == 2)
-        #expect(badge.colors.clouds == [0, 1])
+        #expect(badge.cloudLetters == ["a", "b"])
         #expect(badge.cloudCount == 2)
         #expect(!badge.isCloudFilled(0))
         #expect(!badge.isCloudFilled(1))
         #expect(badge.spokenTitle == "main, current branch, in sync with ado/main and backup/main")
     }
 
-    /// With more remotes than colors, a remote's branch names its remote again
-    /// when another remote has its color.
-    @Test func aRemotesBranchNamesItsRemoteWhenAnotherSharesItsColor() {
-        let count = GitColors.remoteColorCount
-        let order = RemoteOrder(["origin"] + (1...count).map { "r\($0)" })
-        func remote(of badge: String) -> String? {
-            Badge(title: badge + "/fix", kind: .remoteBranch, refName: "refs/remotes/\(badge)/fix").colored(by: order).nameAndRemote.remote
+    /// The letters after a cloud have room of their own, and a badge cut short
+    /// keeps as many clouds, each with its letters, as fit inside it.
+    @Test func aCloudsLettersFitInTheBadge() throws {
+        func badge(_ remotes: [String]) -> Badge {
+            Badge(
+                title: "fix", kind: .branch, refName: "refs/heads/fix", upstream: "refs/remotes/origin/fix",
+                otherRemoteBranches: ["refs/remotes/backup/fix", "refs/remotes/upstream/fix"]
+            ).ordered(by: RemoteOrder(remotes))
         }
-        // origin and the last remote share the first color, and the rest have
-        // one each.
-        #expect(remote(of: "origin") == "origin")
-        #expect(remote(of: "r\(count)") == "r\(count)")
-        #expect(remote(of: "r1") == nil)
-    }
-
-    @Test func aRemotesBranchIsWiderThanItsNameForItsRemote() throws {
-        let size = NSSize(width: 1200, height: 28)
-        let local = CommitRowContent(shortID: "a", badges: [Badge(title: "tm/fix", kind: .branch)])
-        let remote = CommitRowContent(shortID: "a", badges: [Badge(title: "origin/tm/fix", kind: .remoteBranch)])
-        let localWidth = try #require(CommitRowLayout(content: local, size: size).badges.first).width
-        let remoteWidth = try #require(CommitRowLayout(content: remote, size: size).badges.first).width
-        let style = CommitCellView.BadgeLook.of(Badge(title: "origin/tm/fix", kind: .remoteBranch)).remoteStyle
-        #expect(remoteWidth >= localWidth + CommitRowLayout.width(of: "origin", in: style))
+        let plain = CommitRowLayout.clouds(of: badge([]))
+        let lettered = CommitRowLayout.clouds(of: badge(["origin", "backup", "upstream"]))
+        #expect(plain.count == 3 && lettered.count == 3)
+        #expect(lettered[0] == plain[0])
+        for index in 1..<3 {
+            #expect(lettered[index].upperBound - lettered[index].lowerBound > plain[index].upperBound - plain[index].lowerBound)
+            #expect(lettered[index].lowerBound > lettered[index - 1].upperBound)
+        }
+        func width(_ badge: Badge) throws -> CGFloat {
+            let content = CommitRowContent(shortID: "a", badges: [badge])
+            return try #require(CommitRowLayout(content: content, size: NSSize(width: 1200, height: 28)).badges.first).width
+        }
+        let extra = try width(badge(["origin", "backup", "upstream"])) - width(badge([]))
+        let last = try #require(lettered.last).upperBound - plain[2].upperBound
+        #expect(abs(extra - last) < 0.01)
     }
 
     @Test func aBadgeThatStandsForItsUpstreamIsWiderForItsCloud() throws {

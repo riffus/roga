@@ -173,7 +173,7 @@ struct HistoryLoader: Sendable {
         // The lanes of a row depend on the rows below it, as far as the
         // longest line drawn.
         let top = try order.next(firstRows + LaneLayout.longestLine)
-        var lanes = LaneLayout(graph: graph)
+        var lanes = LaneLayout(graph: graph, branches: LaneLayout.Branches(refs, in: graph))
         try lanes.append(top, isComplete: order.isFinished)
         var immutable = AncestorSet(jj?.immutableHeads.compactMap { graph.position(of: $0) } ?? [], count: graph.count)
         try immutable.append(top, in: graph)

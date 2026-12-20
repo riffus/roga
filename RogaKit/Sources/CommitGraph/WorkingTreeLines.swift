@@ -11,8 +11,9 @@
 /// its commit's own column when it's free all the way up, as it usually is
 /// over a branch's newest commit, so that the line looks like the branch going
 /// on. Otherwise it's the first free one, and the line curves into the dot.
-/// A line has the color of the column it starts in. It's dashed, since a row
-/// that isn't a commit is nothing a remote has (decision 190).
+/// A line has the color of its commit's, since what's uncommitted would go on
+/// that branch (decision 199). It's dashed, since a row that isn't a commit is
+/// nothing a remote has (decision 190).
 ///
 /// Like the layout's own lines, one is cut when its commit is further down than
 /// `LaneLayout.longestLine`, into an arrow pointing down a couple of rows below
@@ -45,6 +46,11 @@ public struct WorkingTreeLines: Sendable {
         var columns = ColumnsInUse(layout: layout, top: top)
         topRows = Array(repeating: Row(column: 0, lines: []), count: top)
         let headRows = heads.map { $0.flatMap(layout.row(of:)) }
+        // The color of a worktree's commit, or the column's own until that's
+        // laid out, and for a worktree with no commit yet.
+        func color(of worktree: Int, in column: Int) -> Int {
+            heads[worktree].flatMap(layout.color(of:)) ?? LaneLayout.color(ofColumn: column)
+        }
 
         // The worktrees whose lines reach their commits, the nearest first. A
         // line whose commit's own column is free gets it before the others
@@ -63,7 +69,7 @@ public struct WorkingTreeLines: Sendable {
             if let headRow = headRows[worktree], headRow <= LaneLayout.longestLine {
                 let crossed = worktree..<top + headRow
                 let column = ownColumns[worktree] ?? columns.takeFirst(in: crossed)
-                let color = column % LaneLayout.colors
+                let color = color(of: worktree, in: column)
                 start(worktree, in: column, color: color)
                 for row in crossed.dropFirst() {
                     add(Line(top: .column(column), bottom: .column(column), color: color, isDashed: true), to: row)
@@ -74,7 +80,7 @@ public struct WorkingTreeLines: Sendable {
                 // line, so they share a color.
                 let last = min(worktree + LaneLayout.cutLength, top + layout.count - 1)
                 let column = columns.takeFirst(in: worktree..<last + 1)
-                let color = column % LaneLayout.colors
+                let color = color(of: worktree, in: column)
                 start(worktree, in: column, color: color, isCut: last == worktree)
                 for row in worktree...last where row > worktree {
                     add(Line(top: .column(column), bottom: row == last ? .cut(column) : .column(column), color: color, isDashed: true), to: row)
@@ -89,7 +95,7 @@ public struct WorkingTreeLines: Sendable {
             } else {
                 let column = columns.takeFirst(in: worktree..<worktree + 1)
                 topRows[worktree].column = column
-                topRows[worktree].color = column % LaneLayout.colors
+                topRows[worktree].color = color(of: worktree, in: column)
             }
         }
     }
