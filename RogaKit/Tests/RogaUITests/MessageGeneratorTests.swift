@@ -140,7 +140,7 @@ struct MessageGeneratorTests {
 
     func open(_ work: Worktree) async throws {
         await work.model.appear()
-        work.model.selectRow(0)
+        work.model.selectWorkingTreeRow()
         await settled(work)
         #expect(work.changes.isSelected)
     }
@@ -445,7 +445,7 @@ struct MessageGeneratorTests {
         work.generator.run = agent.run
         work.generator.generate(with: setup())
         #expect(await AgentTestSupport.eventually { agent.calls.withLock { !$0.isEmpty } })
-        work.model.selectRow(1)
+        work.model.selectRow(try #require(work.model.workingTreeRow) + 1)
         #expect(!work.changes.isSelected)
         agent.answer()
         await work.generator.running?.value

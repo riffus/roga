@@ -50,7 +50,7 @@ struct CommitComposerTests {
     /// Loads the worktree with its row for uncommitted changes selected.
     func open(_ work: Worktree) async throws {
         await work.model.appear()
-        work.model.selectRow(0)
+        work.model.selectWorkingTreeRow()
         await settled(work)
         #expect(work.changes.isSelected)
     }
@@ -80,7 +80,7 @@ struct CommitComposerTests {
         try write("changed\n", to: "README.md", in: work.path)
         try await open(work)
         #expect(work.model.showsMessageBox)
-        work.model.selectRow(1)
+        work.model.selectRow(try #require(work.model.workingTreeRow) + 1)
         await settled(work)
         #expect(!work.model.showsMessageBox)
         #expect(work.model.hasChangesWaiting)
@@ -99,7 +99,7 @@ struct CommitComposerTests {
         try write("changed\n", to: "README.md", in: work.path)
         try await open(work)
         work.composer.message = "Half a thought"
-        work.model.selectRow(1)
+        work.model.selectRow(try #require(work.model.workingTreeRow) + 1)
         await settled(work)
 
         work.model.writeMessage()
@@ -150,7 +150,7 @@ struct CommitComposerTests {
         #expect(work.model.selectedFile.file?.path == "a-new.txt")
         #expect(work.model.selectedFile.group == .untracked)
         // The row for all of it says the same, staged or not.
-        #expect(work.model.rowContent(0).subject == "3 changed files")
+        #expect(work.model.rowContent(try #require(work.model.workingTreeRow)).subject == "3 changed files")
 
         await settled(work)
         let status = try await work.model.session.status(in: work.path)

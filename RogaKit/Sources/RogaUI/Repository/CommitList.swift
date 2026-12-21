@@ -73,9 +73,8 @@ struct CommitList: NSViewRepresentable {
                 loadText: { [weak self] in await self?.model.loadText(for: $0) ?? [] },
                 selectRows: { [unowned self] in select($0) }
             )
-            source.rowsBeforeCommits = { [unowned self] in model.rowOffset }
+            source.insertedRows = { [unowned self] in model.worktreeRows.places }
             source.label = { [unowned self] in label(atRow: $0) }
-            source.toggleFold = { [unowned self] in model.toggleTopRows() }
             source.checkOut = { [unowned self] badge in model.checkOut(badge, showWorktree: showWorktree) }
             source.goToRow = { [unowned self] row in model.goToRow(row, showWorktree: showWorktree) }
             source.menuEntries = { [unowned self] row, badge in
@@ -115,7 +114,7 @@ struct CommitList: NSViewRepresentable {
         func show(_ version: Int, selecting rows: IndexSet) {
             if version != shownVersion {
                 shownVersion = version
-                let worktrees = Set(model.topRows.compactMap(\.worktree))
+                let worktrees = Set(model.worktreeRows.folders)
                 labels = labels.filter { worktrees.contains($0.key) }
                 for (worktree, label) in labels { label.rootView = content(of: worktree) }
                 controller.reloadData()
@@ -126,7 +125,7 @@ struct CommitList: NSViewRepresentable {
         /// What an agent says in a worktree's row, or nil for a row that says
         /// something else.
         private func label(atRow row: Int) -> NSView? {
-            guard model.agentWords(atRow: row) != nil, let worktree = model.topRows[row].worktree else { return nil }
+            guard model.agentWords(atRow: row) != nil, let worktree = model.worktreeRows.folder(atRow: row) else { return nil }
             if let label = labels[worktree] { return label }
             let label = LiveRowLabelView(rootView: content(of: worktree))
             labels[worktree] = label

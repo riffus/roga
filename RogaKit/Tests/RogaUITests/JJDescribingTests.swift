@@ -19,7 +19,7 @@ struct JJDescribingTests {
         let session = try await RepositorySession.open(containing: folder, git: try await TestGit.make())
         let model = RepositoryModel(session: session, worktree: folder, fetchesByItself: { false }, drafts: .none, generators: MessageGenerators())
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await model.selectedChanges.loading?.value
         return model
     }

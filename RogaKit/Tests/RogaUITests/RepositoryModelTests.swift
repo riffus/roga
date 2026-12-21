@@ -363,7 +363,7 @@ struct RepositoryModelTests {
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
         #expect(model.history?.isComplete == true)
-        #expect(model.selectedRows == [0])
+        #expect(model.selectedRows == [try #require(model.workingTreeRow)])
         #expect(model.selectedChanges.isSelected)
         await model.selectedChanges.loading?.value
         #expect(model.selectedFile.file?.path == "new.txt")
@@ -563,7 +563,9 @@ struct RepositoryModelTests {
         #expect(!model.rowContent(0).isWorkingTree)
     }
 
-    @Test func putsARowForChangesBeforeTheFirstCommit() async throws {
+    /// The row is right above the commit `HEAD` is on, which is below feature's
+    /// newest commit here (decision 202).
+    @Test func putsARowForChangesRightAboveItsCommit() async throws {
         let (model, repository) = try await modelOfACopy()
         try write("changed\n", to: "app.txt", in: repository)
         try write("new\n", to: "new.txt", in: repository)
@@ -572,19 +574,23 @@ struct RepositoryModelTests {
         #expect(model.uncommittedFiles == 2)
         #expect(model.rowCount == history.rows.count + 1)
 
-        let row = model.rowContent(0)
+        let place = try #require(model.workingTreeRow)
+        #expect(place == 1)
+        let row = model.rowContent(place)
         #expect(row.isWorkingTree)
         #expect(row.subject == "2 changed files")
         #expect(row.shortID.isEmpty)
         let lanes = try #require(row.lanes)
-        #expect(lanes.lines.count == 1)
+        #expect(lanes.lines.filter { $0.top == .commit }.count == 1)
 
-        // The rest of the rows move down one.
-        #expect(model.rowContent(1).shortID == String(history.graph.id(at: history.rows[0]).hex.prefix(8)))
-        #expect(!model.rowContent(1).isWorkingTree)
+        // The commits above it stay, and the rest move down one.
+        #expect(model.rowContent(0).shortID == String(history.graph.id(at: history.rows[0]).hex.prefix(8)))
+        #expect(model.commit(atRow: place + 1) == history.refs.head)
+        #expect(model.rowContent(place + 1).shortID == String(history.graph.id(at: history.rows[place]).hex.prefix(8)))
+        #expect(!model.rowContent(place + 1).isWorkingTree)
         let loaded = await model.loadText(for: 0..<3)
-        #expect(loaded == IndexSet([1, 2]))
-        #expect(model.rowContent(1).subject != nil)
+        #expect(loaded == IndexSet([0, 2]))
+        #expect(model.rowContent(place + 1).subject != nil)
     }
 
     @Test func readsABodyWithItsSubject() async throws {
@@ -600,18 +606,19 @@ struct RepositoryModelTests {
         let (model, repository) = try await modelOfACopy()
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
-        #expect(model.rowContent(0).subject == "1 changed file")
+        #expect(model.rowContent(try #require(model.workingTreeRow)).subject == "1 changed file")
     }
 
     @Test func selectingTheRowShowsItsFiles() async throws {
         let (model, repository) = try await modelOfACopy()
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
-        model.selectRow(1)
+        let row = try #require(model.workingTreeRow)
+        model.selectRow(row + 1)
         await settled(model)
         #expect(model.selectedCommit.id != nil)
 
-        model.selectRow(0)
+        model.selectRow(row)
         #expect(model.selectedChanges.isSelected)
         #expect(model.selectedCommit.id == nil)
         await settled(model)
@@ -623,7 +630,7 @@ struct RepositoryModelTests {
         #expect(model.selectedFile.group == .untracked)
         #expect(shownLines(model)?.contains("new") == true)
 
-        model.selectRow(1)
+        model.selectRow(row + 1)
         #expect(!model.selectedChanges.isSelected)
         #expect(model.selectedCommit.id != nil)
         await settled(model)
@@ -674,12 +681,12 @@ struct RepositoryModelTests {
         await becomeActive(model)
         #expect(model.hasWorkingTreeRow)
         #expect(model.statusFailure?.contains("index file smaller than expected") == true)
-        let row = model.rowContent(0)
+        let row = model.rowContent(try #require(model.workingTreeRow))
         #expect(row.subject == "Can't list changed files")
         #expect(row.isWorkingTree)
         #expect(row.isWarning)
 
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
         guard case .failed(let message) = model.selectedChanges.files else {
             Issue.record("Expected the panel to say why, got \(model.selectedChanges.files)")
@@ -714,7 +721,7 @@ struct RepositoryModelTests {
         let (model, repository) = try await modelOfACopy()
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
 
         try FileManager.default.removeItem(atPath: repository + "/new.txt")
@@ -735,7 +742,7 @@ struct RepositoryModelTests {
         try write("staged\nunstaged\n", to: "README.md", in: repository)
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
 
         func selected() -> String { "\(model.selectedFile.group.map { $0.title } ?? "") \(model.selectedFile.file?.path ?? "")" }
@@ -763,7 +770,7 @@ struct RepositoryModelTests {
         try write("c\n", to: "src/c-new.txt", in: repository)
         model.fileList.layout = .tree
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
 
         // In a tree, the folder comes before the file at the top.
@@ -796,7 +803,7 @@ struct RepositoryModelTests {
         model.fileList.layout = .tree
         model.fileList.toggleFolder("src", in: .untracked)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
         #expect(model.selectedFile.file?.path == "a-new.txt")
     }
@@ -805,7 +812,7 @@ struct RepositoryModelTests {
         let (model, repository) = try await modelOfACopy()
         try write("one\n", to: "new.txt", in: repository)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
         guard case .patch(let first) = model.selectedFile.shown?.content else { throw TestError("No patch") }
 
@@ -829,7 +836,7 @@ struct RepositoryModelTests {
         try write("a\n", to: "a-new.txt", in: repository)
         try write("b\n", to: "b-new.txt", in: repository)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
         model.selectFile(by: 1)
         await settled(model)
@@ -845,7 +852,7 @@ struct RepositoryModelTests {
         let (model, repository) = try await modelOfACopy()
         try write("", to: "empty.txt", in: repository)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await settled(model)
         guard case .note(let note) = model.selectedFile.shown?.content else { throw TestError("No note") }
         #expect(note == "This file is empty.")

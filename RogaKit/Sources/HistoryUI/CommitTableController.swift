@@ -1,4 +1,5 @@
 import AppKit
+import CommitGraph
 import GitCore
 import MenuUI
 
@@ -36,16 +37,13 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         /// What right-clicking a row offers, given the badge under the pointer if
         /// there's one that names a ref (decision 65).
         public var menuEntries: (_ row: Int, _ badge: CommitRowContent.Badge?) -> [RefMenu.Entry] = { _, _ in [] }
-        /// How many rows come before the first commit, each for a worktree with
-        /// something going on, or for the rest of them (decision 176).
-        public var rowsBeforeCommits: () -> Int = { 0 }
+        /// Where the rows for worktrees with something going on are among the
+        /// commits' (decision 202).
+        public var insertedRows: () -> InsertedRows = { InsertedRows() }
         /// What a row shows after its badges in place of its subject, such as
         /// what an agent does, which changes by itself. The same row gets the
         /// same view each time.
         public var label: (Int) -> NSView? = { _ in nil }
-        /// Says that the user clicked the row that shows the worktrees that
-        /// have none of their own, or folds them up.
-        public var toggleFold: () -> Void = {}
         /// Says which row the pointer is over, or nil when it's over none.
         public var pointAtRow: (Int?) -> Void = { _ in }
         /// Says that the user pressed Escape in the list.
@@ -102,8 +100,8 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     private var waitingReport: Timer?
     /// Whether a report is waiting for its frame, which tests read.
     var isHoldingReport: Bool { waitingReport != nil }
-    /// How many rows came before the first commit when the rows last changed.
-    private var shownRowsBeforeCommits = 0
+    /// Where the worktrees' rows were when the rows last changed.
+    private var shownInsertedRows = InsertedRows()
     /// The row that the last press in the window selected, so that the click
     /// doesn't report it again when the button comes up.
     private var rowSelectedByPress: Int?
@@ -189,15 +187,20 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     }
 
     /// Keeps the commits where they are on screen as worktrees' rows come and go
-    /// above them, for someone who has scrolled down to read (decision 176). At
-    /// the top of the list, a new row is there to see instead.
+    /// among them, for someone who has scrolled down to read (decision 176).
+    /// The first commit in view stays where it was. At the top of the list, a
+    /// new row is there to see instead.
     private func keepCommitsInPlace() {
-        let rows = source.rowsBeforeCommits()
-        let change = CGFloat(rows - shownRowsBeforeCommits) * tableView.rowHeight
-        let lastBottom = CGFloat(shownRowsBeforeCommits) * tableView.rowHeight
-        shownRowsBeforeCommits = rows
+        let rows = source.insertedRows()
+        let before = shownInsertedRows
+        shownInsertedRows = rows
         let clipView = scrollView.contentView
-        guard change != 0, clipView.bounds.minY >= max(lastBottom, 1) else { return }
+        guard rows != before, clipView.bounds.minY >= 1 else { return }
+        var top = Int(clipView.bounds.minY / tableView.rowHeight)
+        while before.index(ofRow: top) != nil { top += 1 }
+        guard let commit = before.commit(atRow: top) else { return }
+        let change = CGFloat(rows.row(ofCommit: commit) - top) * tableView.rowHeight
+        guard change != 0 else { return }
         clipView.scroll(to: NSPoint(x: clipView.bounds.minX, y: max(-Self.inset, clipView.bounds.minY + change)))
         scrollView.reflectScrolledClipView(clipView)
     }
@@ -282,33 +285,21 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
 
     /// A worktree's row can't be one of several selected rows (decision 56).
     /// Command-clicking one selects it alone, and otherwise it's left out of
-    /// what's selected with it. The row that shows the rest of the worktrees
-    /// can't be selected, so the arrow keys go past it.
+    /// what's selected with it.
     ///
     /// Something always stays selected: a click below the last row, or a
     /// Command-click on the only selected row, changes nothing (decision 177).
     /// The model can still select nothing, as while history loads.
     public func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
         guard !proposed.isEmpty else { return selectedRows }
-        let before = source.rowsBeforeCommits()
-        guard before > 0 else { return proposed }
-        let worktrees = proposed.intersection(IndexSet(integersIn: 0..<before))
+        let inserted = source.insertedRows()
+        guard proposed.count > 1, inserted.count > 0 else { return proposed }
+        let worktrees = proposed.filteredIndexSet { inserted.index(ofRow: $0) != nil }
         guard !worktrees.isEmpty else { return proposed }
-        guard proposed.count > 1 else {
-            guard let row = worktrees.first, isFoldRow(row) else { return proposed }
-            guard let current = selectedRow, abs(current - row) == 1, NSApp.currentEvent?.type == .keyDown else { return selectedRows }
-            let next = row + (row - current)
-            return next >= 0 && next < source.count() ? IndexSet(integer: next) : selectedRows
-        }
         let added = proposed.subtracting(selectedRows)
-        if added.count == 1, let row = added.first, worktrees.contains(row), !isFoldRow(row) { return added }
+        if added.count == 1, let row = added.first, worktrees.contains(row) { return added }
         let commits = proposed.subtracting(worktrees)
         return commits.isEmpty ? selectedRows : commits
-    }
-
-    /// Whether a row shows the rest of the worktrees, or folds them up.
-    private func isFoldRow(_ row: Int) -> Bool {
-        row >= 0 && row < source.rowsBeforeCommits() && source.content(row).fold != nil
     }
 
     /// Selects the row a click is on as soon as the button goes down, rather
@@ -319,7 +310,7 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         // as the commit panel's files, already knows it has lost the keyboard.
         tableView.takeKeyboard(onPress: event)
         rowSelectedByPress = nil
-        guard let row = tableView.rowToSelect(onPress: event), !isFoldRow(row) else { return }
+        guard let row = tableView.rowToSelect(onPress: event) else { return }
         rowSelectedByPress = row
         tableView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
     }
@@ -329,10 +320,6 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         if let event = NSApp.currentEvent, modifiers.intersection([.command, .shift]).isEmpty,
            let row = resolveButton(at: tableView.convert(event.locationInWindow, from: nil)) {
             source.resolveConflict(row)
-        }
-        if isFoldRow(tableView.clickedRow) {
-            source.toggleFold()
-            return
         }
         reportClick(onRow: tableView.clickedRow, modifiers: modifiers)
     }
@@ -436,7 +423,7 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
             source.checkOut(source.content(place.row).badges[place.index])
         } else {
             let row = tableView.row(at: point)
-            if row >= 0, !isFoldRow(row) { source.goToRow(row) }
+            if row >= 0 { source.goToRow(row) }
         }
     }
 
@@ -490,8 +477,7 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     private func fill(_ cell: CommitCellView, row: Int) {
         cell.content = source.content(row)
         cell.hoveredBadge = hoveredBadge?.row == row ? hoveredBadge?.index : nil
-        cell.label = row < source.rowsBeforeCommits() ? source.label(row) : nil
-        cell.toggleFold = { [weak self] in self?.source.toggleFold() }
+        cell.label = source.label(row)
     }
 
     public func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {

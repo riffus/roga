@@ -382,7 +382,7 @@ struct CommitTableWorkingTreeSelectionTests {
             loadText: { _ in [] },
             selectRows: { _ in }
         ))
-        controller.source.rowsBeforeCommits = { 1 }
+        controller.source.insertedRows = { InsertedRows(atTop: 1) }
         controller.reloadData()
         return controller
     }
@@ -422,7 +422,7 @@ struct CommitTableWorkingTreeSelectionTests {
     /// between them, since none can be one of several.
     @Test func aRunOfOnlyWorktreesKeepsTheSelectedOne() {
         let controller = makeController()
-        controller.source.rowsBeforeCommits = { 3 }
+        controller.source.insertedRows = { InsertedRows(atTop: 3) }
         controller.select(row: 0)
         #expect(propose(IndexSet(0...2), to: controller) == IndexSet(integer: 0))
     }

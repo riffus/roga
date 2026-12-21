@@ -124,8 +124,8 @@ extension RepositoryModel {
     func stackLine(atRow row: Int) -> StackLine? {
         guard fileScope == nil else { return nil }
         for stack in conflictStackRows {
-            let first = stack.lowerBound < 0 ? workingTreeRow ?? rowOffset : stack.lowerBound + rowOffset
-            let last = stack.upperBound + rowOffset
+            let first = stack.lowerBound < 0 ? workingTreeRow ?? self.row(ofListed: 0) : self.row(ofListed: stack.lowerBound)
+            let last = self.row(ofListed: stack.upperBound)
             guard first <= row, row <= last else { continue }
             return StackLine(joinsAbove: row > first, joinsBelow: row < last)
         }

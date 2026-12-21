@@ -19,7 +19,7 @@ struct JJEditingTests {
         let session = try await RepositorySession.open(containing: folder, git: try await TestGit.make())
         let model = RepositoryModel(session: session, worktree: folder, fetchesByItself: { false }, drafts: .none)
         await model.appear()
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await model.selectedChanges.loading?.value
         return model
     }
@@ -727,14 +727,14 @@ struct JJEditingTests {
         // The new working copy still has its row, which stays selected, so
         // the box is there to describe it.
         #expect(model.showsWorkingTreeRow)
-        #expect(model.rowContent(0).subject == "No changes")
+        #expect(model.rowContent(try #require(model.workingTreeRow)).subject == "No changes")
         #expect(model.selectedChanges.isSelected)
         // An agent has nothing to read in it (decision 157).
         #expect(model.composer.generator.readiness == .nothingChanged)
         #expect(model.composer.message == "")
         // There's nothing in it to move or take back.
         #expect(!model.selectedChanges.canDiscardEverything())
-        let enabled = model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).compactMap { entry -> String? in
+        let enabled = model.menuEntries(forRow: try #require(model.workingTreeRow), badge: nil, showWorktree: { _, _ in }).compactMap { entry -> String? in
             guard case .command(let title, _, let isEnabled, _, _) = entry, isEnabled else { return nil }
             return title.plain
         }
@@ -746,8 +746,9 @@ struct JJEditingTests {
         await settled(model)
         #expect(model.branch.failure == nil)
         #expect(try await repository.log("@", "description") == "Plan the next step\n")
-        #expect(model.rowContent(0).subject == "Plan the next step")
-        #expect(model.rowContent(0).body == "· no changes")
+        let own = try #require(model.workingTreeRow)
+        #expect(model.rowContent(own).subject == "Plan the next step")
+        #expect(model.rowContent(own).body == "· no changes")
         // Committing it would only make an empty change, but a new one can
         // start on top of it.
         #expect(!model.composer.action.isEnabled)
