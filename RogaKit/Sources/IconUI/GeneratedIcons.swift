@@ -88,7 +88,6 @@ public enum Icon: String, CaseIterable, Sendable {
     case gitPullRequestCreate = "git-pull-request-create"
     case gitPullRequestDraft = "git-pull-request-draft"
     case github = "github"
-    case gitlab = "gitlab"
     case globe = "globe"
     case gripVertical = "grip-vertical"
     case inbox = "inbox"

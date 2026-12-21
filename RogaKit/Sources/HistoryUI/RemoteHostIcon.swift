@@ -8,7 +8,6 @@ extension RemoteHost {
     public var icon: Icon {
         switch self {
         case .gitHub: .github
-        case .gitLab: .gitlab
         case .bitbucket: .bitbucket
         case .web: .globe
         case .server: .server

@@ -70,7 +70,7 @@ struct RemoteOrderTests {
         #expect(RemoteOrder(["origin"]).mark(of: "origin") == RemoteMark(host: nil))
         // A remote that moves to another host changes its mark, so the views
         // that go by the order draw again.
-        #expect(order != RemoteOrder(["origin", "backup", "gone"], hosts: ["origin": .gitLab, "backup": .folder]))
+        #expect(order != RemoteOrder(["origin", "backup", "gone"], hosts: ["origin": .bitbucket, "backup": .folder]))
         // With no remotes, there's nothing to draw again.
         #expect(RemoteOrder([String]()) == RemoteOrder([String](), hosts: [:]))
     }

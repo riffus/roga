@@ -2,9 +2,9 @@
 /// for each remote (decision 201).
 public enum RemoteHost: Sendable, Hashable {
     case gitHub
-    case gitLab
     case bitbucket
-    /// Any other site.
+    /// Any other site, GitLab's included, since GitLab doesn't allow its logo
+    /// in other companies' apps.
     case web
     /// A machine someone reaches over SSH, such as a NAS.
     case server
@@ -16,8 +16,8 @@ public enum RemoteHost: Sendable, Hashable {
 
     /// What's at a remote's URL, from the URL alone.
     ///
-    /// GitHub, GitLab and Bitbucket can run on a company's own address, which
-    /// usually starts with their name, as in `gitlab.example.com`. Someone with
+    /// GitHub and Bitbucket can run on a company's own address, which usually
+    /// starts with their name, as in `github.example.com`. Someone with
     /// two accounts on one of them often gives each a name in ssh's
     /// configuration, such as `github.com-work` or `github-work`, so those
     /// count too.
@@ -32,8 +32,6 @@ public enum RemoteHost: Sendable, Hashable {
         }
         self = if Self.isOn("github", at: "github.com", host) || host.hasSuffix(".ghe.com") {
             .gitHub
-        } else if Self.isOn("gitlab", at: "gitlab.com", host) {
-            .gitLab
         } else if Self.isOn("bitbucket", at: "bitbucket.org", host) {
             .bitbucket
         } else if Self.isServer(host, url: url) {
