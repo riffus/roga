@@ -12,23 +12,22 @@ This is A on the boards in [docs/design/host-marks](../design/host-marks/README.
 
 **A remote is shown as the mark of what it's on,** on badges in history, in the refs card, and before its name in the row a narrow window has for the branch:
 
-- GitHub, GitLab and Bitbucket have their own marks.
-- Any other site has a globe.
+- GitHub and Bitbucket have their own marks.
+- Any other site has a globe, GitLab and Azure DevOps included.
 - A machine reached over SSH, such as a NAS, has a server.
 - A folder on this Mac or on a drive has a folder.
 - A remote whose address Roga can't read has a cloud, and so does one that has branches left but isn't configured any more.
 
-**The URL alone decides.** A host counts as GitHub when it's `github.com` or under it, or ends in `.ghe.com`, or when its name starts with `github.`, as a company's own usually does. Someone with two accounts often gives each a name in ssh's configuration, such as `github.com-work` or `github-work`, and those count too. GitLab and Bitbucket go by the same rule. Over SSH, a site takes everyone as the user `git`, so an address with another user, a short name, a name that ends in `.local` or a number is a machine of someone's own.
+**The URL alone decides.** A host counts as GitHub when it's `github.com` or under it, or ends in `.ghe.com`, or when its name starts with `github.`, as a company's own usually does. Someone with two accounts often gives each a name in ssh's configuration, such as `github.com-work` or `github-work`, and those count too. Bitbucket goes by the same rule. Over SSH, a site takes everyone as the user `git`, so an address with another user, a short name, a name that ends in `.local` or a number is a machine of someone's own.
 
 **A mark is in ink when a branch here tracks the remote's branch, and gray when none does.** A logo can't be outlined as a cloud could, so color alone says it now. The gray is a little fainter than decision 200's to keep the two apart. On a filled badge the mark has the color of the text, faded when nothing here tracks the branch. An upstream that's gone is a dashed ring in the refs card, since there's nothing left on its host to show.
 
-**Azure DevOps has the globe.** Microsoft's [trademark guidelines](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks) say its logos and product icons can't be used without a license, so its mark isn't in the app.
+**GitLab and Azure DevOps have the globe.** GitLab's [trademark guidelines](https://handbook.gitlab.com/handbook/marketing/brand-experience/trademark-guidelines/) allow its logos only in copies of GitLab's own software, and say that requests to use them in other products' interfaces will generally be refused. Microsoft's [trademark guidelines](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks) say its logos and product icons can't be used without a license. So neither mark is in the app, and Roga doesn't tell their addresses apart from any other site's.
 
-**The other three need clearing before a release.** The licenses of the drawings cover the files, and the marks themselves belong to GitHub, GitLab and Atlassian:
+**The other two need clearing before a release.** The licenses of the drawings cover the files, and the marks themselves belong to GitHub and Atlassian:
 
 - GitHub's [rules](https://brand.github.com/foundations/logo) allow its logo for showing an integration, in black or white and in a few cases gray, with no other changes. They also list using it without permission among the things not to do, so GitHub has to be asked.
 - Atlassian's rules allow an app's logo only where the Atlassian context is clear, and keep its logos for third-party integrations to itself, so Atlassian has to be asked.
-- GitLab has one-color logos in its press kit, but we haven't read its rules for other companies' apps. Our drawing is also the shape GitLab had before 2022, so it should be replaced with the one in the press kit.
 
 A host that says no gets the globe, which takes one line in `RemoteHostIcon.swift`.
 
@@ -36,7 +35,7 @@ A host that says no gets the globe, which takes one line in `RemoteHostIcon.swif
 
 - A glance says where a branch is, and a fork with a mirror on a drive shows two different marks.
 - A branch that's on its remote but isn't tracked is told apart from a tracked one by how dark its mark is. Tooltips and VoiceOver say it in words, as before. Both colors are 3:1 at least on a row, on a selected one and on every filled badge, and tests check that.
-- A company's GitHub Enterprise or GitLab at an address that doesn't start with its name has the globe. `KeyHost` asks `gh` which hosts are GitHub's, which the marks don't do, because they'd have to wait for it to run.
+- A company's GitHub Enterprise at an address that doesn't start with `github.` has the globe. `KeyHost` asks `gh` which hosts are GitHub's, which the marks don't do, because they'd have to wait for it to run.
 - What the remotes are on is read from git's configuration beside the first history, so the first rows have their marks already. Each later load looks again, so a remote that moves to another host changes its mark.
 - The icon script also takes SVGs that are filled rather than stroked, from `docs/design/icons/hosts`. Those have one weight, since a logo can't be made bolder.
 - The sample in Settings has the globe, since it's a picture of no repository in particular.

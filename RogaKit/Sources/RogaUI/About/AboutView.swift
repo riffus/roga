@@ -414,7 +414,7 @@ private struct AboutAcknowledgements: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Text("The GitHub, GitLab and Bitbucket marks belong to their owners.")
+            Text("The GitHub and Bitbucket marks belong to their owners.")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -10,19 +10,19 @@ struct RemoteHostTests {
         ("git@github.com:acme/tides.git", .gitHub),
         ("ssh://git@ssh.github.com:443/acme/tides.git", .gitHub),
         ("https://GitHub.com/acme/tides", .gitHub),
-        ("git@gitlab.com:acme/tides.git", .gitLab),
-        ("ssh://git@altssh.gitlab.com:443/acme/tides.git", .gitLab),
         ("git@bitbucket.org:acme/tides.git", .bitbucket),
         // A company's own.
         ("https://github.example.com/acme/tides.git", .gitHub),
         ("https://acme.ghe.com/acme/tides.git", .gitHub),
-        ("git@gitlab.example.com:acme/tides.git", .gitLab),
         ("ssh://git@bitbucket.example.com:7999/acme/tides.git", .bitbucket),
         // A second account, by a name from ssh's configuration.
         ("git@github.com-work:acme/tides.git", .gitHub),
         ("git@github-work:acme/tides.git", .gitHub),
-        // Other sites.
+        // Other sites, GitLab's included.
         ("https://codeberg.org/acme/tides.git", .web),
+        ("git@gitlab.com:acme/tides.git", .web),
+        ("ssh://git@altssh.gitlab.com:443/acme/tides.git", .web),
+        ("git@gitlab.example.com:acme/tides.git", .web),
         ("git@codeberg.org:acme/tides.git", .web),
         ("git@ssh.dev.azure.com:v3/acme/tides/tides", .web),
         ("https://github-mirror.example.com/tides.git", .web),
