@@ -96,8 +96,8 @@ private struct DiskChangesSeen: View {
 }
 
 /// Hands the model of the worktree a window shows what's going on in all of
-/// its repository's worktrees, for their rows at the top of history (decision
-/// 176). It's a view of its own, as `AgentMarksSeen` is, so that what agents
+/// its repository's worktrees, for their rows in history (decisions 176 and
+/// 202). It's a view of its own, as `AgentMarksSeen` is, so that what agents
 /// say and the files they change update nothing else in the window.
 private struct LiveWorktreesSeen: View {
     let repository: ListedRepository
@@ -711,11 +711,6 @@ public struct WorkspaceView: View {
                         PaneStatus(model: model, worktree: worktree, monitor: agentMonitor, list: list, folderName: repository.folderName)
                     }
                 }
-                .onChange(of: RowRoom(worktree: selected, arrangement: arrangement), initial: true) {
-                    // History is short over the panels, so it has room for
-                    // fewer worktrees' rows there.
-                    model.topRowLimit = arrangement == .beside ? RepositoryModel.mostTopRows : RepositoryModel.mostTopRowsWhenShort
-                }
                 .environment(\.worktreeRowMenu, worktreeRowMenu(in: repository))
                 .environment(\.canMinimizePanels, !fitsPanelsBeside)
                 .focusedSceneValue(\.canMinimizePanels, !fitsPanelsBeside)
@@ -733,13 +728,6 @@ public struct WorkspaceView: View {
                     .controlSize(.small)
             }
         }
-    }
-
-    /// Where the panels go, which says how many rows worktrees get at the top
-    /// of the shown one's history.
-    private struct RowRoom: Equatable {
-        var worktree: WorktreeSelection
-        var arrangement: PanelArrangement
     }
 
     private var shown: (ListedRepository, Worktree?)? {

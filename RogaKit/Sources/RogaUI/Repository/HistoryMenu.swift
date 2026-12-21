@@ -412,8 +412,7 @@ extension RepositoryModel {
         worktreeMenu: (String) -> [RefMenu.Entry] = { _ in [] },
         showWorktree: @escaping (String, ObjectID?) -> Void
     ) -> [RefMenu.Entry] {
-        if topRows.indices.contains(row) {
-            guard let worktree = topRows[row].worktree else { return [] }
+        if let worktree = worktreeRows.folder(atRow: row) {
             let commands = worktreeMenu(worktree)
             guard worktree == self.worktree else { return commands }
             // With nothing to stash or discard, only what it does with the

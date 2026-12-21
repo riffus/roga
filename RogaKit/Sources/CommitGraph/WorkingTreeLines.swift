@@ -1,175 +1,105 @@
-/// The lines from the rows at the top of history, which stand for worktrees,
-/// down to the commit that each one's `HEAD` points to (decision 176).
+/// The lines of history's rows for worktrees, each of which is right above the
+/// commit its worktree's `HEAD` points to (decision 202).
 ///
 /// They're drawn over a `LaneLayout` rather than laid out with it, because a
 /// worktree can go from clean to changed at any moment, and laying out all of
-/// Linux again takes seconds. So no commit's dot or line moves as rows come
-/// and go, and only the text of the rows a line crosses moves over for it.
+/// Linux again takes seconds. So no commit's dot or line changes as rows come
+/// and go: the lines that cross into a commit's row from above cross the rows
+/// above it too, straight down, and the commits below move down a row.
 ///
-/// Each line runs straight down in one column, which nothing else uses in the
-/// rows it crosses: no other worktree's line or dot, and no commit's. That's
-/// its commit's own column when it's free all the way up, as it usually is
-/// over a branch's newest commit, so that the line looks like the branch going
-/// on. Otherwise it's the first free one, and the line curves into the dot.
-/// A line has the color of its commit's, since what's uncommitted would go on
-/// that branch (decision 199). It's dashed, since a row that isn't a commit is
-/// nothing a remote has (decision 190).
+/// A worktree's line runs from its dot into its commit's. It's in the commit's
+/// own column when no line crosses into the commit's row there, as over a
+/// branch's newest commit, so that it looks like the branch going on.
+/// Otherwise it's in the first free column, and it curves into the dot in the
+/// commit's row. A line has the color of its commit's, since what's
+/// uncommitted would go on that branch (decision 199). It's dashed, since a row
+/// that isn't a commit is nothing a remote has (decision 190).
 ///
-/// Like the layout's own lines, one is cut when its commit is further down than
-/// `LaneLayout.longestLine`, into an arrow pointing down a couple of rows below
-/// the worktree's row, and an arrow pointing up a couple of rows above the
-/// commit.
+/// A row at the top, for a worktree on no commit history has, has a dot and no
+/// line.
 public struct WorkingTreeLines: Sendable {
     public typealias Row = LaneLayout.Row
     public typealias Line = LaneLayout.Line
 
-    /// What to draw in each row above the first commit: a row for each
-    /// worktree, and then the rows that only have lines crossing them.
-    public private(set) var topRows: [Row]
-    /// The parts of the lines in the commits' rows that they cross.
-    private var lines: [Int: [Line]] = [:]
+    /// What the worktrees' own lines draw in each of their rows, from the top
+    /// down: the row's dot, the start of its line, and the lines of the ones
+    /// above it on the same commit. The commits' lines that cross the row are
+    /// `crossing(above:)`'s.
+    public private(set) var rows: [Row]
+    /// The ends of the lines in the rows of the commits they lead to, by the
+    /// commits' numbers from the top.
+    private var ends: [Int: [Line]] = [:]
 
-    /// No rows above the commits.
+    /// No rows for worktrees.
     public init() {
-        topRows = []
+        rows = []
     }
 
-    /// - Parameters:
-    ///   - heads: The commit each worktree's `HEAD` points to, from the top
-    ///     row down, or nil for one with no commit yet, whose row has no line.
-    ///     One can be below the rows laid out so far, and then only its line's
-    ///     start is known.
-    ///   - plainRows: How many rows without a worktree come between the
-    ///     worktrees' rows and the first commit.
-    public init(layout: LaneLayout, heads: [LaneLayout.Position?], plainRows: Int = 0) {
-        let top = heads.count + plainRows
-        var columns = ColumnsInUse(layout: layout, top: top)
-        topRows = Array(repeating: Row(column: 0, lines: []), count: top)
-        let headRows = heads.map { $0.flatMap(layout.row(of:)) }
-        // The color of a worktree's commit, or the column's own until that's
-        // laid out, and for a worktree with no commit yet.
-        func color(of worktree: Int, in column: Int) -> Int {
-            heads[worktree].flatMap(layout.color(of:)) ?? LaneLayout.color(ofColumn: column)
+    /// - Parameter places: The row of the layout that each worktree's row is
+    ///   right above, from the top down, or nil for one at the top, as
+    ///   `InsertedRows` has them.
+    public init(layout: LaneLayout, above places: [Int?]) {
+        rows = places.map { place in
+            Row(column: 0, color: place.map { layout.row($0).color } ?? LaneLayout.color(ofColumn: 0), lines: [])
         }
-
-        // The worktrees whose lines reach their commits, the nearest first. A
-        // line whose commit's own column is free gets it before the others
-        // choose one, so that it doesn't depend on which others there are.
-        var ownColumns: [Int: Int] = [:]
-        let whole = heads.indices
-            .compactMap { worktree in headRows[worktree].map { (worktree: worktree, headRow: $0) } }
-            .filter { $0.headRow <= LaneLayout.longestLine }
-            .sorted { ($0.headRow, $0.worktree) < ($1.headRow, $1.worktree) }
-        for (worktree, headRow) in whole {
-            let own = layout.row(headRow).column
-            if columns.take(own, in: worktree..<top + headRow) { ownColumns[worktree] = own }
-        }
-
-        for worktree in heads.indices {
-            if let headRow = headRows[worktree], headRow <= LaneLayout.longestLine {
-                let crossed = worktree..<top + headRow
-                let column = ownColumns[worktree] ?? columns.takeFirst(in: crossed)
-                let color = color(of: worktree, in: column)
-                start(worktree, in: column, color: color)
-                for row in crossed.dropFirst() {
-                    add(Line(top: .column(column), bottom: .column(column), color: color, isDashed: true), to: row)
-                }
-                add(Line(top: .column(column), bottom: .commit, color: color, isDashed: true), to: crossed.upperBound)
-            } else if heads[worktree] != nil {
-                // The line goes on too far to draw. Both its ends are one
-                // line, so they share a color.
-                let last = min(worktree + LaneLayout.cutLength, top + layout.count - 1)
-                let column = columns.takeFirst(in: worktree..<last + 1)
-                let color = color(of: worktree, in: column)
-                start(worktree, in: column, color: color, isCut: last == worktree)
-                for row in worktree...last where row > worktree {
-                    add(Line(top: .column(column), bottom: row == last ? .cut(column) : .column(column), color: color, isDashed: true), to: row)
-                }
-                guard let headRow = headRows[worktree] else { continue }
-                let end = top + headRow - LaneLayout.cutLength..<top + headRow
-                let endColumn = columns.takeFirst(in: end)
-                for row in end {
-                    add(Line(top: row == end.lowerBound ? .cut(endColumn) : .column(endColumn), bottom: .column(endColumn), color: color, isDashed: true), to: row)
-                }
-                add(Line(top: .column(endColumn), bottom: .commit, color: color, isDashed: true), to: end.upperBound)
-            } else {
-                let column = columns.takeFirst(in: worktree..<worktree + 1)
-                topRows[worktree].column = column
-                topRows[worktree].color = color(of: worktree, in: column)
+        var start = 0
+        while start < places.count {
+            guard let commit = places[start] else {
+                start += 1
+                continue
             }
+            var end = start + 1
+            while end < places.count, places[end] == commit { end += 1 }
+            lead(start..<end, into: commit, of: layout)
+            start = end
         }
     }
 
-    /// Starts a worktree's line at its dot.
-    private mutating func start(_ worktree: Int, in column: Int, color: Int, isCut: Bool = false) {
-        topRows[worktree].column = column
-        topRows[worktree].color = color
-        topRows[worktree].lines.append(Line(top: .commit, bottom: isCut ? .cut(column) : .column(column), color: color, isDashed: true))
-    }
-
-    /// Adds part of a line to a row, counting from the first worktree's.
-    private mutating func add(_ line: Line, to row: Int) {
-        if row < topRows.count {
-            topRows[row].lines.append(line)
-        } else {
-            lines[row - topRows.count, default: []].append(line)
+    /// Draws the lines of the rows above one commit down into its dot.
+    private mutating func lead(_ worktrees: Range<Int>, into commit: Int, of layout: LaneLayout) {
+        let below = layout.row(commit)
+        var used = Set(below.lines.compactMap(Self.columnAtTop))
+        for worktree in worktrees {
+            let column = used.contains(below.column) ? (0...).first { !used.contains($0) }! : below.column
+            used.insert(column)
+            let color = below.color
+            rows[worktree].column = column
+            rows[worktree].lines.append(Line(top: .commit, bottom: .column(column), color: color, isDashed: true))
+            for lower in worktree + 1..<worktrees.upperBound {
+                rows[lower].lines.append(Line(top: .column(column), bottom: .column(column), color: color, isDashed: true))
+            }
+            ends[commit, default: []].append(Line(top: .column(column), bottom: .commit, color: color, isDashed: true))
         }
     }
 
-    /// A commit's row of the layout, with the parts of the lines that cross it.
+    /// A commit's row of the layout, with the ends of the worktrees' lines that
+    /// lead into its dot.
     public func adding(to row: Row, at index: Int) -> Row {
-        guard let lines = lines[index] else { return row }
+        guard let ends = ends[index] else { return row }
         var row = row
-        row.lines += lines
+        row.lines += ends
         return row
     }
-}
 
-/// Which columns are in use in each row, counting from the first worktree's:
-/// by the commits' dots and lines, and by the worktrees' placed so far.
-private struct ColumnsInUse {
-    let layout: LaneLayout
-    /// How many rows come before the first commit.
-    let top: Int
-    private var worktrees: [Int: Set<Int>] = [:]
-    /// The commits' columns in the rows looked at so far.
-    private var commits: [Int: Set<Int>] = [:]
-
-    init(layout: LaneLayout, top: Int) {
-        self.layout = layout
-        self.top = top
-    }
-
-    private mutating func isFree(_ column: Int, in row: Int) -> Bool {
-        if worktrees[row]?.contains(column) == true { return false }
-        guard row >= top else { return true }
-        if let used = commits[row] { return !used.contains(column) }
-        let shown = layout.row(row - top)
-        var used: Set<Int> = [shown.column]
-        for line in shown.lines {
-            for end in [line.top, line.bottom] {
-                switch end {
-                case .column(let column), .cut(let column): used.insert(column)
-                case .commit: break
-                }
-            }
+    /// The lines that cross the rows right above a commit's: the ones that
+    /// cross into its row from above, straight up, each as it's drawn there,
+    /// faded or dashed.
+    ///
+    /// - Parameter row: The commit's row of the layout, marked as it's drawn,
+    ///   before `adding(to:at:)` adds the worktrees' lines to it.
+    public static func crossing(above row: Row) -> [Line] {
+        var seen = Set<Int>()
+        return row.lines.compactMap { line in
+            guard let column = columnAtTop(line), seen.insert(column).inserted else { return nil }
+            var straight = line
+            straight.top = .column(column)
+            straight.bottom = .column(column)
+            return straight
         }
-        commits[row] = used
-        return !used.contains(column)
     }
 
-    /// Takes a column in every one of `rows` if it's free in all of them, and
-    /// returns whether it was.
-    mutating func take(_ column: Int, in rows: Range<Int>) -> Bool {
-        for row in rows where !isFree(column, in: row) { return false }
-        for row in rows { worktrees[row, default: []].insert(column) }
-        return true
-    }
-
-    /// Takes the first column that's free in every one of `rows`.
-    mutating func takeFirst(in rows: Range<Int>) -> Int {
-        var column = 0
-        while !take(column, in: rows) { column += 1 }
-        return column
+    /// The column a line crosses its row's top edge in, if it does.
+    private static func columnAtTop(_ line: Line) -> Int? {
+        if case .column(let column) = line.top { column } else { nil }
     }
 }

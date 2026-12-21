@@ -106,7 +106,8 @@ struct StashActionsTests {
         #expect(work.branch.finished == "Restored 1 file from stash")
         #expect(try await stashes(work).isEmpty)
         #expect(try read("README.md", in: work) == "mine\n")
-        #expect(work.model.selectedRow == 0)
+        #expect(work.model.selectedRow == work.model.workingTreeRow)
+        #expect(work.model.selectedChanges.isSelected)
     }
 
     @Test func deletesAStashWithoutAskingAndUndoListsItAgain() async throws {
@@ -163,7 +164,7 @@ struct StashActionsTests {
         let work = try await worktree()
         try write("mine\n", to: "README.md", in: work)
         await changedBehindItsBack(work)
-        let entries = work.model.menuEntries(forRow: 0, badge: nil) { _, _ in }
+        let entries = work.model.menuEntries(forRow: try #require(work.model.workingTreeRow), badge: nil) { _, _ in }
         let titles = entries.compactMap { entry -> String? in
             if case let .command(title, _, _, _, _) = entry { return title.plain }
             return nil

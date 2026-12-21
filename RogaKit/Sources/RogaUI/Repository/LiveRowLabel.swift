@@ -4,7 +4,7 @@ import MenuUI
 import SwiftUI
 
 /// What an agent is doing in a worktree, after how many files are uncommitted
-/// in the worktree's row at the top of history (decision 181): a thin line, the
+/// in the worktree's row in history (decision 181): a thin line, the
 /// sidebar's mark, what the agent said, with a light running through it while
 /// it works (decision 100), and how long the agent has been at it. With nothing
 /// uncommitted the row starts with the mark (decision 188).

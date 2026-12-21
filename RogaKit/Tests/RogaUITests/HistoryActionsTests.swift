@@ -893,7 +893,7 @@ struct HistoryActionsTests {
         let work = try await worktree()
         try write("mine\n", to: "README.md", in: work)
         await changedBehindItsBack(work)
-        #expect(titles(work.model.menuEntries(forRow: 0, badge: nil) { _, _ in }) == ["Stash changes", "Discard all changes…"])
+        #expect(titles(work.model.menuEntries(forRow: try #require(work.model.workingTreeRow), badge: nil) { _, _ in }) == ["Stash changes", "Discard all changes…"])
     }
 
     @Test func aBranchInTheRefsCardHasTheSameRows() async throws {

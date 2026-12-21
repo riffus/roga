@@ -91,8 +91,9 @@ struct JJWorkspaceTests {
 
         let worktrees = try await model.session.worktrees()
         model.show(liveWorktrees: worktrees.map { LiveWorktree(facts: WorktreeFacts(worktree: $0)) })
-        #expect(model.topRows == worktrees.map { .worktree($0.path) })
-        let agent = model.rowContent(1)
+        #expect(Set(model.worktreeRows.folders) == Set(worktrees.map(\.path)))
+        let agentPath = try #require(worktrees.first { $0.path != model.worktree }?.path)
+        let agent = model.rowContent(try #require(model.worktreeRows.row(of: agentPath)))
         #expect(agent.subject == "agent work")
         #expect(agent.body == "· no changes")
         // The other workspace's badge is outlined, and only this one's dot has
@@ -101,7 +102,7 @@ struct JJWorkspaceTests {
         #expect(agent.badges.map(\.kind) == [.workspace])
         #expect(!agent.isCurrent)
         #expect(agent.dot == .hollow)
-        #expect(model.rowContent(0).isCurrent)
+        #expect(model.rowContent(try #require(model.workingTreeRow)).isCurrent)
         // It's on base, as main is.
         let base = try #require(ObjectID(hex: repository.commits["base"]!))
         #expect(model.history?.refs.detachedHeads.values.contains(base) == true)
@@ -194,7 +195,7 @@ struct JJWorkspaceTests {
         let model = try await model(in: repository.main)
         #expect(model.isJJWorkspace)
         #expect(model.showsWorkingTreeRow)
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await model.selectedChanges.loading?.value
         let changes = model.selectedChanges
         let file = try #require(changes.loaded?.unstaged.first { $0.path == "g.txt" })
@@ -212,7 +213,7 @@ struct JJWorkspaceTests {
         #expect(changes.hunkStage == nil)
         #expect(changes.hunkDiscard == nil)
         // The working copy's row has jj's own commands instead (decision 142).
-        let titles = model.menuEntries(forRow: 0, badge: nil, showWorktree: { _, _ in }).compactMap { entry -> String? in
+        let titles = model.menuEntries(forRow: try #require(model.workingTreeRow), badge: nil, showWorktree: { _, _ in }).compactMap { entry -> String? in
             guard case .command(let title, _, _, _, _) = entry else { return nil }
             return title.plain
         }

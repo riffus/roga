@@ -22,7 +22,7 @@ struct JJConflictResolvingTests {
         let model = RepositoryModel(session: session, worktree: folder, fetchesByItself: { false }, drafts: .none, resolves: .none)
         await model.appear()
         _ = await model.loadText(for: 0..<model.rowCount)
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await model.selectedChanges.loading?.value
         return model
     }
@@ -57,13 +57,14 @@ struct JJConflictResolvingTests {
 
         #expect(model.rowContent(right).conflict == .start(canResolve: true))
         #expect(model.rowContent(aboveRight).conflict == .carried(from: rightChange.letters, stress: rightChange.stressed))
-        // The working copy, `on top`, carries it too.
-        #expect(model.rowContent(0).conflict == .carried(from: rightChange.letters, stress: rightChange.stressed))
+        // The working copy, on `on top`, carries it too.
+        let own = try #require(model.workingTreeRow)
+        #expect(model.rowContent(own).conflict == .carried(from: rightChange.letters, stress: rightChange.stressed))
         #expect(model.rowContent(try row(of: "left", in: model, repository: repository)).conflict == nil)
         #expect(model.rowContent(try row(of: "base", in: model, repository: repository)).conflict == nil)
 
         // The red line runs from the working copy down to where it starts.
-        #expect(model.rowContent(0).stackLine == StackLine(joinsAbove: false, joinsBelow: true))
+        #expect(model.rowContent(own).stackLine == StackLine(joinsAbove: false, joinsBelow: true))
         #expect(model.rowContent(aboveRight).stackLine == StackLine(joinsAbove: true, joinsBelow: true))
         #expect(model.rowContent(right).stackLine == StackLine(joinsAbove: true, joinsBelow: false))
         #expect(model.rowContent(right + 1).stackLine == nil)
@@ -100,8 +101,9 @@ struct JJConflictResolvingTests {
         #expect(model.branch.failure == nil)
         #expect(model.resolving?.back == .edit(onTop))
         #expect(model.jjConflictLine == .resolving(start: rightChange))
-        #expect(model.rowContent(0).subject == "Resolving \(rightChange.letters)")
-        #expect(model.rowContent(0).conflict == nil)
+        let own = try #require(model.workingTreeRow)
+        #expect(model.rowContent(own).subject == "Resolving \(rightChange.letters)")
+        #expect(model.rowContent(own).conflict == nil)
         #expect(model.jjFix == JJFix(start: rightChange, carriedBy: 2))
         // No second resolve while one is going.
         #expect(model.rowContent(try row(of: "right", in: model, repository: repository)).conflict == .start(canResolve: false))
@@ -117,7 +119,7 @@ struct JJConflictResolvingTests {
         #expect(model.rememberedResolving == nil)
         #expect(model.jjConflictLine == nil)
         #expect(model.branch.unfinished == nil)
-        #expect(model.rowContent(0).conflict == nil)
+        #expect(model.rowContent(try #require(model.workingTreeRow)).conflict == nil)
         #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == "one\nLEFT and RIGHT\nthree\n")
     }
 
@@ -143,7 +145,7 @@ struct JJConflictResolvingTests {
         #expect(try await repository.log("@", "empty") == "true")
         #expect(try await repository.log("@", "conflict") == "true")
 
-        #expect(model.selectedRows == [0])
+        #expect(model.selectedRows == [try #require(model.workingTreeRow)])
         #expect(model.selectedChanges.isSelected)
         #expect(model.selectedFile.group == .conflicted)
         #expect(model.selectedFile.file?.path == "f.txt")
@@ -243,7 +245,7 @@ struct JJConflictResolvingTests {
 
     /// Selects `f.txt` under the working copy's conflicts, as clicking it does.
     func selectConflictedFile(_ model: RepositoryModel) async throws {
-        model.selectRow(0)
+        model.selectWorkingTreeRow()
         await model.selectedChanges.loading?.value
         let file = try #require(model.selectedChanges.loaded?.conflicted.first { $0.path == "f.txt" })
         model.selectedChanges.select(file, in: .conflicted)

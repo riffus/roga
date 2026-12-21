@@ -262,9 +262,6 @@ public struct CommitRowContent: Hashable {
     /// what an agent there says, which a small filled dot shows (decision
     /// 176).
     public var hasNoChanges = false
-    /// What the row does instead of standing for anything, when there are too
-    /// many worktrees for a row each (decision 176).
-    public var fold: Fold?
     /// Whether the subject says something's wrong, as it does for a worktree
     /// that has conflicts.
     public var isWarning: Bool
@@ -292,13 +289,6 @@ public struct CommitRowContent: Hashable {
     /// description, as `jj log` says (no description set), drawn in gray
     /// since they aren't the change's own (decision 142).
     public var isUndescribed: Bool
-
-    /// The row that shows the worktrees that have none of their own, or folds
-    /// them up again.
-    public enum Fold: Hashable {
-        case folded
-        case open
-    }
 
     public init(
         shortID: String,
@@ -352,7 +342,6 @@ public struct CommitRowContent: Hashable {
 
     /// How the row's dot is drawn.
     var dot: LaneRenderer.Dot {
-        if fold != nil { return .none }
         guard isWorkingTree else { return .filled }
         return hasNoChanges ? .small : .hollow
     }

@@ -873,7 +873,7 @@ struct BranchModelTests {
         try "Mine\n".write(toFile: clones.work + "/new.txt", atomically: true, encoding: .utf8)
         let model = try await modelToGoBack(clones)
         #expect(model.hasWorkingTreeRow)
-        model.goToRow(0, showWorktree: notInAnotherWorktree)
+        model.goToRow(try #require(model.workingTreeRow), showWorktree: notInAnotherWorktree)
         #expect(model.checkout == nil)
     }
 
@@ -2287,9 +2287,11 @@ struct BranchModelTests {
         model.refsChanged()
         await model.check?.value
         #expect(model.hasWorkingTreeRow)
-        // Down to the commit it's on, which the remote has.
-        let head = try #require(model.history.flatMap { history in history.rows.firstIndex { $0 == history.head } }) + 1
-        #expect(rowsWithDashedLines(model) == Array(0...head))
+        // Into the commit it's on, right below it, which the remote has.
+        let row = try #require(model.workingTreeRow)
+        let head = row + 1
+        #expect(model.commit(atRow: head) == model.history?.refs.head)
+        #expect(rowsWithDashedLines(model) == [row, head])
         #expect(model.rowContent(head).lanes?.lines.filter(\.isDashed).map(\.bottom) == [.commit])
     }
 

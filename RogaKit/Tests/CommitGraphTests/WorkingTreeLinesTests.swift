@@ -14,18 +14,14 @@ struct WorkingTreeLinesTests {
     /// A graph from each commit's parents, and a layout of it with the tips in
     /// the order given, which puts the newest first because of the dates.
     /// `main` is the default branch's newest commit, if there is one.
-    func layout(_ parents: [Int: [Int]], tips: [Int], main: Int? = nil, rowsLaidOut: Int? = nil) throws -> (LaneLayout, CommitGraph) {
+    func layout(_ parents: [Int: [Int]], tips: [Int], main: Int? = nil) throws -> (LaneLayout, CommitGraph) {
         let newer = parents.keys.sorted().map { number in
             CommitGraph.NewerCommit(id: id(number), parents: parents[number]!.map(id), commitTime: Int64(number))
         }
         let graph = try CommitGraph(format: .sha1).adding(newer)
         var order = try HistoryOrder(graph: graph, tips: tips.map { graph.position(of: id($0))! }, sort: .date)
         var layout = LaneLayout(graph: graph, branches: LaneLayout.Branches(main: main.map { [graph.position(of: id($0))!] } ?? []))
-        if let rowsLaidOut {
-            try layout.append(try order.next(rowsLaidOut + LaneLayout.longestLine), isComplete: false)
-        } else {
-            try layout.append(try order.next(Int.max), isComplete: true)
-        }
+        try layout.append(try order.next(Int.max), isComplete: true)
         return (layout, graph)
     }
 
@@ -34,96 +30,141 @@ struct WorkingTreeLinesTests {
         Dictionary(uniqueKeysWithValues: (0..<count).map { ($0, $0 == 0 ? [] : [$0 - 1]) })
     }
 
+    /// The row of the layout a commit is in.
+    func row(of commit: Int, in layout: LaneLayout, _ graph: CommitGraph) throws -> Int {
+        let position = try #require(graph.position(of: id(commit)))
+        return try #require(layout.row(of: position))
+    }
+
     /// Which columns a row's lines use at its top edge.
     func columnsAtTop(_ row: LaneLayout.Row) -> [Int] {
         row.lines.compactMap { if case .column(let column) = $0.top { column } else { nil } }
     }
 
-    @Test func hasNoLineWithoutAHead() throws {
-        let line = WorkingTreeLines(layout: try layout([0: []], tips: [0]).0, heads: [nil])
-        #expect(line.topRows[0] == LaneLayout.Row(column: 0, color: LaneLayout.color(ofColumn: 0), lines: []))
+    /// Every row as history draws it, with the worktrees' rows among the
+    /// commits'.
+    func drawn(_ lines: WorkingTreeLines, over layout: LaneLayout, above places: [Int?]) -> [LaneLayout.Row] {
+        let inserted = InsertedRows(above: places)
+        return (0..<layout.count + places.count).map { row in
+            if let index = inserted.index(ofRow: row) {
+                var drawn = lines.rows[index]
+                if let commit = places[index] { drawn.lines = WorkingTreeLines.crossing(above: layout.row(commit)) + drawn.lines }
+                return drawn
+            }
+            let commit = inserted.commit(atRow: row)!
+            return lines.adding(to: layout.row(commit), at: commit)
+        }
     }
 
-    @Test func goesStraightIntoHeadInTheFirstRow() throws {
-        let (layout, graph) = try layout(chain(3), tips: [2])
-        let line = WorkingTreeLines(layout: layout, heads: [graph.position(of: id(2))])
+    @Test func aRowAtTheTopHasOnlyADot() throws {
+        let line = WorkingTreeLines(layout: try layout([0: []], tips: [0]).0, above: [nil])
+        #expect(line.rows[0] == LaneLayout.Row(column: 0, color: LaneLayout.color(ofColumn: 0), lines: []))
+    }
+
+    /// Over a branch's newest commit, the line looks like the branch going on.
+    @Test func goesStraightIntoTheNewestCommitBelow() throws {
+        let (layout, _) = try layout(chain(3), tips: [2])
+        let line = WorkingTreeLines(layout: layout, above: [0])
         let column = layout.row(0).column
         let color = layout.row(0).color
-        #expect(line.topRows[0] == LaneLayout.Row(column: column, color: color, lines: [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)]))
+        #expect(line.rows[0] == LaneLayout.Row(column: column, color: color, lines: [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)]))
         #expect(line.adding(to: layout.row(0), at: 0).lines.last == Line(top: .column(column), bottom: .commit, color: color, isDashed: true))
         #expect(line.adding(to: layout.row(1), at: 1) == layout.row(1))
+        #expect(WorkingTreeLines.crossing(above: layout.row(0)).isEmpty)
     }
 
-    @Test func runsPastCommitsAboveHeadInAFreeColumn() throws {
-        // A branch with three newer commits, and HEAD where it left the line.
+    /// Over a commit whose line comes down from a newer one, the worktree's
+    /// line takes another column and curves into the dot, and the commit's
+    /// line goes on through the worktree's row.
+    @Test func curvesIntoACommitWithALineFromAbove() throws {
+        // A branch with three newer commits, and a worktree where it left the
+        // line.
         let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [1], 4: [3], 5: [4]]
         let (layout, graph) = try layout(parents, tips: [2, 5], main: 2)
-        let head = try #require(graph.position(of: id(2)))
-        let headRow = try #require(layout.rows.firstIndex(of: head))
-        #expect(headRow > 0)
-        let line = WorkingTreeLines(layout: layout, heads: [head])
+        let commit = try row(of: 1, in: layout, graph)
+        let line = WorkingTreeLines(layout: layout, above: [commit])
+        let below = layout.row(commit)
+        let crossing = WorkingTreeLines.crossing(above: below)
+        #expect(Set(crossing.map(\.top)) == Set(columnsAtTop(below).map(LaneLayout.Line.End.column)))
+        #expect(crossing.allSatisfy { $0.top == $0.bottom })
+        let column = line.rows[0].column
+        #expect(!columnsAtTop(below).contains(column))
+        // The commit's own color, though the line is in another column.
+        #expect(line.rows[0].color == below.color)
+        #expect(line.adding(to: below, at: commit).lines.last == Line(top: .column(column), bottom: .commit, color: below.color, isDashed: true))
+        checkLines(line, over: layout, above: [commit])
+    }
 
-        let column = (0..<headRow).map { layout.row($0).width }.max()!
-        // HEAD's own color, though the line starts in another column.
-        let color = layout.row(headRow).color
-        #expect(color == LaneLayout.mainColor)
-        #expect(line.topRows[0].column == column)
-        #expect(line.topRows[0].color == color)
-        #expect(line.topRows[0].lines == [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)])
-        for row in 0..<headRow {
-            #expect(!columnsAtTop(layout.row(row)).contains(column))
-            #expect(line.adding(to: layout.row(row), at: row).lines.last == Line(top: .column(column), bottom: .column(column), color: color, isDashed: true))
+    /// The lines that cross a worktree's row are drawn as they are in the
+    /// commit's row below, faded or dashed, and only the ones that come in
+    /// from above.
+    @Test func crossingLinesKeepHowTheyreDrawn() {
+        let row = LaneLayout.Row(column: 0, lines: [
+            Line(top: .column(1), bottom: .column(1), color: 3, isFaded: true),
+            Line(top: .column(0), bottom: .commit, color: 2, isDashed: true),
+            Line(top: .commit, bottom: .column(0), color: 2),
+            Line(top: .cut(2), bottom: .column(2), color: 4),
+            Line(top: .column(3), bottom: .column(2), color: 5),
+        ])
+        #expect(WorkingTreeLines.crossing(above: row) == [
+            Line(top: .column(1), bottom: .column(1), color: 3, isFaded: true),
+            Line(top: .column(0), bottom: .column(0), color: 2, isDashed: true),
+            Line(top: .column(3), bottom: .column(3), color: 5),
+        ])
+    }
+
+    @Test func worktreesOnOneCommitHaveALineEach() throws {
+        let (layout, _) = try layout(chain(5), tips: [4])
+        let places: [Int?] = [0, 0, 0]
+        let lines = WorkingTreeLines(layout: layout, above: places)
+        checkLines(lines, over: layout, above: places)
+        #expect(lines.rows.map(\.column) == [0, 1, 2])
+        // The ones above go on through the rows below them.
+        #expect(columnsAtTop(lines.rows[2]) == [0, 1])
+        #expect(lines.adding(to: layout.row(0), at: 0).lines.filter { $0.bottom == .commit }.count == 3)
+    }
+
+    /// The commits' own lines stay as they are.
+    @Test func dashesEveryWorktreesLine() throws {
+        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
+        let (layout, graph) = try layout(parents, tips: [2, 4, 6])
+        let places = try [2, 4, 6].map { try row(of: $0, in: layout, graph) }.sorted()
+        let lines = WorkingTreeLines(layout: layout, above: [nil] + places)
+        #expect(lines.rows.allSatisfy { $0.lines.allSatisfy { $0.isDashed } })
+        for row in 0..<layout.count {
+            let own = layout.row(row).lines
+            let drawn = lines.adding(to: layout.row(row), at: row).lines
+            #expect(Array(drawn.prefix(own.count)) == own)
+            #expect(own.allSatisfy { !$0.isDashed })
+            #expect(drawn.dropFirst(own.count).allSatisfy { $0.isDashed })
         }
-        let drawn = line.adding(to: layout.row(headRow), at: headRow)
-        #expect(!columnsAtTop(layout.row(headRow)).contains(column))
-        #expect(drawn.lines.last == Line(top: .column(column), bottom: .commit, color: color, isDashed: true))
-        #expect(line.adding(to: layout.row(headRow + 1), at: headRow + 1) == layout.row(headRow + 1))
     }
 
-    @Test func widensTheRowsItCrosses() throws {
-        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [0]]
-        let (layout, graph) = try layout(parents, tips: [1, 2])
-        let line = WorkingTreeLines(layout: layout, heads: [graph.position(of: id(1))])
-        #expect(line.adding(to: layout.row(0), at: 0).width == line.topRows[0].column + 1)
+    @Test func eachBranchsLineRunsIntoItsOwnColumn() throws {
+        // Three branches off one commit, each with a worktree on its newest.
+        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
+        let (layout, graph) = try layout(parents, tips: [2, 4, 6])
+        let places = try [2, 4, 6].map { try row(of: $0, in: layout, graph) }.sorted()
+        let lines = WorkingTreeLines(layout: layout, above: places)
+        checkLines(lines, over: layout, above: places)
+        for (worktree, commit) in places.enumerated() {
+            #expect(lines.rows[worktree].column == layout.row(commit).column)
+        }
     }
 
-    @Test func cutsALineThatsTooLong() throws {
-        let length = LaneLayout.longestLine + 20
-        let (layout, graph) = try layout(chain(length + 5), tips: [length + 4])
-        let head = try #require(graph.position(of: id(4)))
-        let headRow = try #require(layout.rows.firstIndex(of: head))
-        #expect(headRow > LaneLayout.longestLine)
-        let line = WorkingTreeLines(layout: layout, heads: [head])
-
-        let column = line.topRows[0].column
-        let color = layout.row(headRow).color
-        #expect(line.topRows[0].lines == [Line(top: .commit, bottom: .column(column), color: color, isDashed: true)])
-        #expect(line.adding(to: layout.row(0), at: 0).lines.last == Line(top: .column(column), bottom: .column(column), color: color, isDashed: true))
-        #expect(line.adding(to: layout.row(1), at: 1).lines.last == Line(top: .column(column), bottom: .cut(column), color: color, isDashed: true))
-        #expect(line.adding(to: layout.row(2), at: 2) == layout.row(2))
-        #expect(line.adding(to: layout.row(headRow - 3), at: headRow - 3) == layout.row(headRow - 3))
-        // The end of the line keeps the color it started with.
-        let end = layout.row(headRow - 1).width
-        #expect(line.adding(to: layout.row(headRow - 2), at: headRow - 2).lines.last == Line(top: .cut(end), bottom: .column(end), color: color, isDashed: true))
-        #expect(line.adding(to: layout.row(headRow - 1), at: headRow - 1).lines.last == Line(top: .column(end), bottom: .column(end), color: color, isDashed: true))
-        #expect(line.adding(to: layout.row(headRow), at: headRow).lines.last == Line(top: .column(end), bottom: .commit, color: color, isDashed: true))
-    }
-
-    @Test func pointsDownWhenHeadIsntLaidOutYet() throws {
-        let (layout, graph) = try layout(chain(400), tips: [399], rowsLaidOut: 10)
-        let head = try #require(graph.position(of: id(0)))
-        #expect(!layout.rows.contains(head))
-        let line = WorkingTreeLines(layout: layout, heads: [head])
-        let column = line.topRows[0].column
-        #expect(line.adding(to: layout.row(1), at: 1).lines.last == Line(top: .column(column), bottom: .cut(column), color: LaneLayout.color(ofColumn: column), isDashed: true))
+    @Test func worktreesInAnEmptyRepositoryHaveOnlyDots() {
+        let layout = LaneLayout(graph: CommitGraph(format: .sha1))
+        let lines = WorkingTreeLines(layout: layout, above: [nil, nil])
+        #expect(lines.rows.map(\.column) == [0, 0])
+        #expect(lines.rows.map(\.lines) == [[], []])
     }
 
     /// Checks that nothing in the graph touches anything it shouldn't: every
-    /// line is whole from a worktree's dot to its commit's, or cut at both
-    /// ends, and no two lines or dots share a column.
-    func checkLines(_ lines: WorkingTreeLines, over layout: LaneLayout, heads: [LaneLayout.Position?], sourceLocation: SourceLocation = #_sourceLocation) {
-        let top = lines.topRows.count
-        let rows = lines.topRows + (0..<layout.count).map { lines.adding(to: layout.row($0), at: $0) }
+    /// line goes on from one row to the next, no two lines share a column at
+    /// an edge, no line runs through a dot, and every worktree's line runs from
+    /// its dot into the commit below.
+    func checkLines(_ lines: WorkingTreeLines, over layout: LaneLayout, above places: [Int?], sourceLocation: SourceLocation = #_sourceLocation) {
+        let rows = drawn(lines, over: layout, above: places)
         for index in rows.indices {
             let row = rows[index]
             let above = columnsAtTop(row)
@@ -134,102 +175,19 @@ struct WorkingTreeLinesTests {
                 let before = rows[index - 1].lines.compactMap { if case .column(let column) = $0.bottom { column } else { nil } }
                 #expect(Set(before) == Set(above), "a line breaks off over row \(index)", sourceLocation: sourceLocation)
             }
-            // No line runs through the row's dot.
             let through = row.lines.compactMap { line -> Int? in
                 if case .column(let from) = line.top, case .column(let to) = line.bottom, from == to { from } else { nil }
             }
-            if index < heads.count || index >= top {
-                #expect(!through.contains(row.column), "a line runs through the dot of row \(index)", sourceLocation: sourceLocation)
-            }
+            #expect(!through.contains(row.column), "a line runs through the dot of row \(index)", sourceLocation: sourceLocation)
         }
-        for (worktree, head) in heads.enumerated() {
-            guard let head else {
-                #expect(!lines.topRows[worktree].lines.contains { $0.top == .commit }, sourceLocation: sourceLocation)
-                continue
-            }
-            #expect(lines.topRows[worktree].lines.filter { $0.top == .commit }.count == 1, sourceLocation: sourceLocation)
-            guard let headRow = layout.row(of: head) else { continue }
-            let own = layout.row(headRow).lines.filter { $0.bottom == .commit }.count
-            let sharing = heads.filter { $0 == head }.count
-            #expect(lines.adding(to: layout.row(headRow), at: headRow).lines.filter { $0.bottom == .commit }.count == own + sharing, sourceLocation: sourceLocation)
+        for (worktree, place) in places.enumerated() {
+            let starts = lines.rows[worktree].lines.filter { $0.top == .commit }.count
+            #expect(starts == (place == nil ? 0 : 1), sourceLocation: sourceLocation)
+            guard let place else { continue }
+            let own = layout.row(place).lines.filter { $0.bottom == .commit }.count
+            let sharing = places.filter { $0 == place }.count
+            #expect(lines.adding(to: layout.row(place), at: place).lines.filter { $0.bottom == .commit }.count == own + sharing, sourceLocation: sourceLocation)
         }
-    }
-
-    @Test func eachBranchsLineRunsIntoItsOwnColumn() throws {
-        // Three branches off one commit, whose newest commits are each in a
-        // column that nothing uses above them.
-        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
-        let (layout, graph) = try layout(parents, tips: [2, 4, 6])
-        // In another order than history's.
-        let heads = [4, 2, 6].map { graph.position(of: id($0)) }
-        let lines = WorkingTreeLines(layout: layout, heads: heads)
-        checkLines(lines, over: layout, heads: heads)
-        for (worktree, head) in heads.enumerated() {
-            let headRow = try #require(layout.row(of: head!))
-            #expect(lines.topRows[worktree].column == layout.row(headRow).column)
-        }
-    }
-
-    /// The commits' own lines stay as they are.
-    @Test func dashesEveryWorktreesLine() throws {
-        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
-        let (layout, graph) = try layout(parents, tips: [2, 4, 6])
-        let lines = WorkingTreeLines(layout: layout, heads: [4, 2, 6].map { graph.position(of: id($0)) }, plainRows: 1)
-        #expect(lines.topRows.allSatisfy { $0.lines.allSatisfy { $0.isDashed } })
-        for row in 0..<layout.count {
-            let own = layout.row(row).lines
-            let drawn = lines.adding(to: layout.row(row), at: row).lines
-            #expect(Array(drawn.prefix(own.count)) == own)
-            #expect(own.allSatisfy { !$0.isDashed })
-            #expect(drawn.dropFirst(own.count).allSatisfy { $0.isDashed })
-        }
-    }
-
-    @Test func worktreesOnOneCommitHaveALineEach() throws {
-        let (layout, graph) = try layout(chain(5), tips: [4])
-        let heads = Array(repeating: graph.position(of: id(4)), count: 3)
-        let lines = WorkingTreeLines(layout: layout, heads: heads)
-        checkLines(lines, over: layout, heads: heads)
-        #expect(lines.topRows.map(\.column) == [0, 1, 2])
-    }
-
-    @Test func aWorktreesLineStaysWhenAnotherComesAndGoes() throws {
-        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [1], 3: [0], 4: [3], 5: [0], 6: [5]]
-        let (layout, graph) = try layout(parents, tips: [2, 4, 6])
-        let heads = [2, 4, 6].map { graph.position(of: id($0)) }
-        let all = WorkingTreeLines(layout: layout, heads: heads)
-        let two = WorkingTreeLines(layout: layout, heads: [heads[0], heads[2]])
-        #expect(two.topRows[0].column == all.topRows[0].column)
-        #expect(two.topRows[1].column == all.topRows[2].column)
-    }
-
-    @Test func linesCrossTheRowsWithoutAWorktree() throws {
-        let parents: [Int: [Int]] = [0: [], 1: [0], 2: [0]]
-        let (layout, graph) = try layout(parents, tips: [1, 2])
-        let heads = [1, 2].map { graph.position(of: id($0)) }
-        let lines = WorkingTreeLines(layout: layout, heads: heads, plainRows: 1)
-        checkLines(lines, over: layout, heads: heads)
-        #expect(lines.topRows.count == 3)
-        #expect(Set(columnsAtTop(lines.topRows[2])) == Set(lines.topRows.prefix(2).map(\.column)))
-        #expect(!lines.topRows[2].lines.contains { $0.top == .commit || $0.bottom == .commit })
-    }
-
-    @Test func worktreesFarDownAreCutWithoutTouchingTheOthers() throws {
-        let length = LaneLayout.longestLine + 60
-        let (layout, graph) = try layout(chain(length), tips: [length - 1])
-        let heads = [0, length - 1, 5, 6, length - 3, 5].map { graph.position(of: id($0)) } + [nil]
-        let lines = WorkingTreeLines(layout: layout, heads: heads)
-        checkLines(lines, over: layout, heads: heads)
-        // Both ends of a cut line have its color.
-        let end = try #require(layout.row(of: heads[0]!))
-        #expect(lines.adding(to: layout.row(end), at: end).lines.last?.color == lines.topRows[0].color)
-    }
-
-    @Test func worktreesInAnEmptyRepositoryHaveOnlyDots() {
-        let layout = LaneLayout(graph: CommitGraph(format: .sha1))
-        let lines = WorkingTreeLines(layout: layout, heads: [nil, nil])
-        #expect(lines.topRows.map(\.column) == [0, 0])
-        #expect(lines.topRows.map(\.lines) == [[], []])
     }
 
     @Test(arguments: 0..<60) func linesNeverTouchInAnyHistory(seed: Int) throws {
@@ -246,11 +204,12 @@ struct WorkingTreeLinesTests {
         let withChildren = Set(parents.values.joined())
         let tips = (0..<count).filter { !withChildren.contains($0) }
         let (layout, graph) = try layout(parents, tips: tips)
-        let heads = (0..<Int(random.next() % 8 + 1)).map { _ -> LaneLayout.Position? in
-            random.next() % 12 == 0 ? nil : graph.position(of: id(Int(random.next() % UInt64(count))))
+        var places = try (0..<Int(random.next() % 8 + 1)).map { _ -> Int? in
+            random.next() % 12 == 0 ? nil : try row(of: Int(random.next() % UInt64(count)), in: layout, graph)
         }
-        let lines = WorkingTreeLines(layout: layout, heads: heads, plainRows: Int(random.next() % 2))
-        checkLines(lines, over: layout, heads: heads)
+        places.sort { ($0 ?? -1) < ($1 ?? -1) }
+        let lines = WorkingTreeLines(layout: layout, above: places)
+        checkLines(lines, over: layout, above: places)
     }
 
     /// A small generator that gives the same numbers for a seed every time.

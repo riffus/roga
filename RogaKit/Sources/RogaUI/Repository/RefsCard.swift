@@ -1240,8 +1240,8 @@ enum RefIcon {
     static let gap = 6.0
 }
 
-/// A worktree's row in the card, which says what its row at the top of history
-/// says, on a line of the card's.
+/// A worktree's row in the card, which says what its row in history says, on a
+/// line of the card's.
 private struct WorktreeRefRow<Marks: View>: View {
     let row: ListedWorktree
     /// Whether it's the worktree the window shows.

@@ -5,7 +5,7 @@ import GitCore
 import HistoryUI
 import RepositoryEngine
 
-/// What the rows at the top of history know about one of the repository's
+/// What history's rows for worktrees know about one of the repository's
 /// worktrees (decision 176). The window hands the model one for every worktree
 /// with files, in the order git lists them, whichever of them has a row.
 struct LiveWorktree: Equatable {
@@ -58,9 +58,9 @@ struct LiveWorktree: Equatable {
         if case .waiting = agent?.summary.state { true } else { false }
     }
 
-    /// How much it needs someone, the most first, which decides the rows that
-    /// stay when there are too many: an agent that waits, then conflicts, then
-    /// an agent at work, then one that finished and left files or an error, then
+    /// How much it needs someone, the most first, which orders the worktrees
+    /// in the refs card: an agent that waits, then conflicts, then an agent at
+    /// work, then one that finished and left files or an error, then
     /// uncommitted files, then a worktree with nothing to look at.
     var urgency: Int {
         switch historyAgent?.summary.state {
@@ -119,44 +119,71 @@ extension LiveWorktree {
     }
 }
 
-/// A row that comes before the first commit in history.
-enum TopRow: Equatable {
-    /// A worktree with something going on, by its folder.
-    case worktree(String)
-    /// What stands for the worktrees that don't fit, and how many those are.
-    case more(Int)
-    /// What folds the rows up again once all of them show.
-    case fewer
+/// History's rows for worktrees: which worktrees have one, and where they are
+/// among the commits (decision 202).
+struct WorktreeRows: Equatable {
+    /// The worktrees' folders, from the top row down.
+    private(set) var folders: [String] = []
+    /// The commit each row is right above, by its number in the commits
+    /// history lists, or nil for a row at the top.
+    private(set) var commits: [Int?] = []
+    /// Where the rows are among the commits'.
+    private(set) var places = InsertedRows()
 
-    /// The worktree's folder.
-    var worktree: String? {
-        if case .worktree(let path) = self { path } else { nil }
+    /// No rows for worktrees.
+    init() {}
+
+    /// Rows for worktrees in the order git lists them, each right above a
+    /// commit or at the top. The ones at the top come first, and the ones
+    /// above one commit keep git's order.
+    init(_ worktrees: [(folder: String, commit: Int?)]) {
+        let sorted = worktrees.enumerated().sorted { first, second in
+            (first.element.commit ?? -1, first.offset) < (second.element.commit ?? -1, second.offset)
+        }
+        folders = sorted.map(\.element.folder)
+        commits = sorted.map(\.element.commit)
+        places = InsertedRows(above: commits)
     }
 
-    /// Which rows show, from the worktrees that have one, in the order git
-    /// lists them, which no click changes.
-    ///
-    /// With more than `limit` of them, the last row says how many more there
-    /// are. The ones someone has opened stay, so that a click never folds a
-    /// row, and so do the ones where an agent waits, however many that is.
-    /// What room is left goes to the ones that need someone most.
-    static func rows(for worktrees: [LiveWorktree], keeping kept: Set<String>, limit: Int, showsAll: Bool) -> [TopRow] {
-        guard worktrees.count > limit else { return worktrees.map { .worktree($0.path) } }
-        if showsAll { return worktrees.map { .worktree($0.path) } + [.fewer] }
-        func stays(_ worktree: LiveWorktree) -> Bool { kept.contains(worktree.path) || worktree.isWaiting }
-        let byNeed = worktrees.enumerated().sorted { first, second in
-            let (a, b) = (stays(first.element), stays(second.element))
-            if a != b { return a }
-            return (first.element.urgency, first.offset) < (second.element.urgency, second.offset)
-        }
-        let room = max(limit - 1, worktrees.count(where: stays))
-        let shown = Set(byNeed.prefix(room).map(\.element.path))
-        guard shown.count < worktrees.count else { return worktrees.map { .worktree($0.path) } }
-        return worktrees.filter { shown.contains($0.path) }.map { .worktree($0.path) } + [.more(worktrees.count - shown.count)]
+    /// How many rows there are for worktrees.
+    var count: Int { folders.count }
+
+    /// The folder of the worktree whose row a row is, or nil for a commit's.
+    func folder(atRow row: Int) -> String? {
+        places.index(ofRow: row).map { folders[$0] }
+    }
+
+    /// The row of a worktree, by its folder, if it has one.
+    func row(of folder: String) -> Int? {
+        folders.firstIndex(of: folder).map { places.rows[$0] }
+    }
+
+    /// The number of the commit in a row, among the commits history lists, or
+    /// nil for a worktree's row.
+    func commit(atRow row: Int) -> Int? {
+        places.commit(atRow: row)
+    }
+
+    /// The row of a commit, by its number among the commits history lists.
+    func row(ofCommit commit: Int) -> Int {
+        places.row(ofCommit: commit)
+    }
+
+    /// How many commits come before a row.
+    func commits(before row: Int) -> Int {
+        places.commits(before: row)
+    }
+
+    /// The rows that some of `before`'s rows are in now: each worktree's own,
+    /// while it still has one, and each commit's.
+    func moving(_ rows: IndexSet, from before: WorktreeRows) -> IndexSet {
+        IndexSet(rows.compactMap { row in
+            places.moving(row, from: before.places) { self.row(of: before.folders[$0]) }
+        })
     }
 }
 
-// MARK: The rows before the first commit
+// MARK: The worktrees' rows
 
 extension RepositoryModel {
     /// Takes what's going on in the repository's worktrees, from the window,
@@ -168,7 +195,7 @@ extension RepositoryModel {
         // Another commit or another badge changes what the rows draw, and what
         // an agent says only changes its row's own words.
         let changed = before.map(\.drawn) != worktrees.map(\.drawn)
-        updateTopRows(redrawing: changed)
+        updateWorktreeRows(redrawing: changed)
     }
 
     /// Opens the refs card, from the branch's name, or from the title row in a
@@ -205,53 +232,52 @@ extension RepositoryModel {
         return worktrees.filter { $0.isLive || $0.path == worktree && hasWorkingTreeRow }
     }
 
-    /// Works out the rows before the first commit and their lines, and keeps
-    /// the selection on what it was on. When this worktree's row goes while
-    /// it's selected, the commit `HEAD` is on takes its place, and when the row
-    /// comes back before anything else is selected, it's selected again
-    /// (decision 193).
+    /// Works out which worktrees have rows, where they go among the commits and
+    /// their lines, and keeps the selection on what it was on. When this
+    /// worktree's row goes while it's selected, the commit `HEAD` is on takes
+    /// its place, and when the row comes back before anything else is
+    /// selected, it's selected again (decision 193).
     ///
     /// - Parameter redrawing: Whether the list has to show its rows again even
-    ///   when they're the same ones.
-    func updateTopRows(redrawing: Bool = false) {
-        let rows: [TopRow]
-        if fileScope != nil {
-            // A file's history is this worktree's.
-            rows = showsWorkingTreeRow ? [.worktree(worktree)] : []
+    ///   when they're the same ones in the same places, as for a history that
+    ///   has changed.
+    func updateWorktreeRows(redrawing: Bool = false) {
+        let folders = if fileScope != nil {
+            // A file's history is this worktree's, and its row is at the top.
+            showsWorkingTreeRow ? [worktree] : []
         } else {
-            rows = TopRow.rows(for: worktreesWithRows, keeping: openedWorktrees.union([worktree]), limit: topRowLimit, showsAll: showsAllTopRows)
+            worktreesWithRows.map(\.path)
         }
-        guard rows != topRows else {
-            if redrawing { redrawTopRows() }
-            return
+        let before = worktreeRows
+        let rows = WorktreeRows(folders.map { folder in (folder, commit(underRowOf: folder)) })
+        guard rows != before || redrawing else { return }
+        worktreeRows = rows
+        worktreeLines = if fileScope == nil, let history {
+            WorkingTreeLines(layout: history.lanes, above: rows.commits)
+        } else {
+            WorkingTreeLines()
         }
-        let offset = rowOffset
-        topRows = rows
-        redrawTopRows()
+        historyRowsChanged()
+        guard rows != before else { return }
+        let comeOrGone = Set(rows.folders) != Set(before.folders)
         if selectedChanges.isSelected {
             if let row = workingTreeRow {
                 moveSelection(to: [row])
             } else {
                 selectInPlaceOfChanges()
             }
-        } else if let row = workingTreeRow, let commit = commitInPlaceOfChanges, selectedCommit.id == commit, selectedRows.count <= 1 {
+        } else if comeOrGone, let row = workingTreeRow, let commit = commitInPlaceOfChanges, selectedCommit.id == commit, selectedRows.count <= 1 {
             selectRow(row)
-        } else if !selectedRows.isEmpty, rowOffset != offset {
-            moveSelection(to: IndexSet(selectedRows.map { $0 + rowOffset - offset }))
+        } else if !selectedRows.isEmpty {
+            moveSelection(to: rows.moving(selectedRows, from: before))
         }
     }
 
-    /// Draws the rows' lines again, for a history that has changed or for
-    /// other rows.
-    func redrawTopRows() {
-        topLines = history.map { history in
-            WorkingTreeLines(
-                layout: history.lanes,
-                heads: topRows.compactMap(\.worktree).map { path in headPosition(of: path, in: history) },
-                plainRows: topRows.count { $0.worktree == nil }
-            )
-        } ?? WorkingTreeLines()
-        historyRowsChanged()
+    /// The commit a worktree's row goes right above, by its number among the
+    /// commits history lists, or nil while history doesn't have it.
+    private func commit(underRowOf folder: String) -> Int? {
+        guard fileScope == nil, let history else { return nil }
+        return headPosition(of: folder, in: history).flatMap(history.lanes.row(of:))
     }
 
     /// The commit a worktree's line runs down to, by what history read along
@@ -268,35 +294,22 @@ extension RepositoryModel {
 
     /// The row of this worktree's uncommitted changes, while it has one.
     var workingTreeRow: Int? {
-        topRows.firstIndex(of: .worktree(worktree))
+        worktreeRows.row(of: worktree)
     }
 
     /// The folder of the other worktree a row stands for, if it does, and the
     /// window can show it.
     func otherWorktree(atRow row: Int) -> String? {
-        guard topRows.indices.contains(row), let path = topRows[row].worktree, path != worktree,
+        guard let path = worktreeRows.folder(atRow: row), path != worktree,
               liveWorktree(path)?.canShow != false else { return nil }
         return path
     }
 
-    /// Whether a row is the one that shows every worktree, or folds them up.
-    func isFoldRow(_ row: Int) -> Bool {
-        topRows.indices.contains(row) && topRows[row].worktree == nil
-    }
-
-    /// Shows every worktree that has something going on, or folds them up.
-    func toggleTopRows() {
-        showsAllTopRows.toggle()
-        if !showsAllTopRows { openedWorktrees = [] }
-        updateTopRows()
-    }
-
     // MARK: What a row shows
 
-    /// What the row of a worktree, or the one that stands for the rest, shows.
-    func topRowContent(_ row: Int) -> CommitRowContent {
-        let lanes = fileScope == nil ? (topLines.topRows.indices.contains(row) ? topLines.topRows[row] : nil) : fileWorkingTreeLanes
-        guard let path = topRows[row].worktree else { return foldRowContent(topRows[row], lanes: lanes) }
+    /// What a worktree's row shows.
+    func worktreeRowContent(_ row: Int, of path: String) -> CommitRowContent {
+        let lanes = fileScope == nil ? worktreeLanes(atRow: row) : fileWorkingTreeLanes
         let isOwn = path == worktree
         let shown = liveWorktree(path) ?? withOwnState(LiveWorktree(facts: WorktreeFacts(worktree: Worktree(path: path))))
         var content = if let workspace = jjWorkspace(at: path) {
@@ -335,10 +348,21 @@ extension RepositoryModel {
         return content
     }
 
+    /// The graph in a worktree's row: its dot and line, and the commits' lines
+    /// that cross it on the way to the commit below.
+    private func worktreeLanes(atRow row: Int) -> LaneLayout.Row? {
+        guard let index = worktreeRows.places.index(ofRow: row), worktreeLines.rows.indices.contains(index) else { return nil }
+        var lanes = worktreeLines.rows[index]
+        if let commit = worktreeRows.commits[index], let history, commit < history.lanes.count {
+            lanes.lines = WorkingTreeLines.crossing(above: markedLanes(atRow: commit, in: history)) + lanes.lines
+        }
+        return lanes
+    }
+
     /// What an agent says in a worktree's row, which the row shows after how
     /// many files are uncommitted, if any are, or nil when it has none to show.
     func agentWords(atRow row: Int) -> LiveRowWords? {
-        guard fileScope == nil, topRows.indices.contains(row), let path = topRows[row].worktree else { return nil }
+        guard fileScope == nil, let path = worktreeRows.folder(atRow: row) else { return nil }
         return liveWorktree(path)?.historyWords
     }
 
@@ -420,23 +444,6 @@ extension RepositoryModel {
             body: subject.isEmpty ? nil : "· \(files)",
             conflict: isOwn ? workingCopyConflict : workspace.flatMap { otherWorkingCopyConflict($0) }
         )
-    }
-
-    /// The row that stands for the worktrees that don't fit, or that folds
-    /// them up again.
-    private func foldRowContent(_ row: TopRow, lanes: LaneLayout.Row?) -> CommitRowContent {
-        var content = CommitRowContent(shortID: "", subject: Self.foldTitle(row, isJJ: isJJWorkspace), lanes: lanes)
-        content.isWorkingTree = true
-        content.fold = row == .fewer ? .open : .folded
-        return content
-    }
-
-    static func foldTitle(_ row: TopRow, isJJ: Bool) -> String {
-        let (one, many) = isJJ ? ("workspace", "workspaces") : ("worktree", "worktrees")
-        return switch row {
-        case .more(let count): "\(count.formatted()) more \(count == 1 ? one : many)"
-        default: "Show fewer \(many)"
-        }
     }
 }
 

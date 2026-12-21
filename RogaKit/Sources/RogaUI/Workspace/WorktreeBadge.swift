@@ -2,8 +2,7 @@ import GitCore
 import IconUI
 import SwiftUI
 
-/// The one number about a worktree, at the end of its row at the top of
-/// history.
+/// The one number about a worktree, at the end of its row in history.
 enum WorktreeBadge: Equatable {
     /// Uncommitted files, some with conflicts, in red.
     case conflicts(Int)
