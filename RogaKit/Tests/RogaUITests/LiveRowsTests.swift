@@ -257,7 +257,7 @@ struct LiveRowsTests {
         worktrees[1].facts.hasConflicts = true
         worktrees[1].facts.unfinished = UnfinishedWork(work: .merge, conflicts: 1)
         model.show(liveWorktrees: worktrees)
-        #expect(model.rowContent(one).subject == "Merging · 1 conflict")
+        #expect(model.rowContent(one).subject == "Merging · 1 file conflicts")
         #expect(model.rowContent(one).isWarning)
         #expect(model.agentWords(atRow: one) != nil)
     }

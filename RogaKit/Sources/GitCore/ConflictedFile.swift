@@ -44,6 +44,8 @@ public struct ConflictedFile: Sendable, Hashable {
         case theirs
         /// Ours, then theirs.
         case both
+        /// Theirs, then ours.
+        case bothTheirsFirst
         /// Lines written by hand, which end with a newline unless there are none.
         case lines([UInt8])
     }
@@ -56,6 +58,18 @@ public struct ConflictedFile: Sendable, Hashable {
     public init(bytes: [UInt8], conflicts: [Conflict]) {
         self.bytes = bytes
         self.conflicts = conflicts
+    }
+
+    /// One conflict between two versions of a whole file, for showing them as any
+    /// other conflict is when the file itself has no markers, as when one side
+    /// deleted it (decision 203). Its bytes are the two versions and not the file's.
+    public static func whole(ours: [UInt8], theirs: [UInt8]) -> ConflictedFile {
+        ConflictedFile(bytes: ours + theirs, conflicts: [
+            Conflict(
+                range: 0..<(ours.count + theirs.count), ours: 0..<ours.count, theirs: ours.count..<(ours.count + theirs.count),
+                oursLabel: "", theirsLabel: "", line: 1
+            ),
+        ])
     }
 
     /// How many characters a marker has, unless a file's `conflict-marker-size`
@@ -147,6 +161,7 @@ public struct ConflictedFile: Sendable, Hashable {
         case .ours: Array(bytes[conflict.ours])
         case .theirs: Array(bytes[conflict.theirs])
         case .both: Array(bytes[conflict.ours]) + Array(bytes[conflict.theirs])
+        case .bothTheirsFirst: Array(bytes[conflict.theirs]) + Array(bytes[conflict.ours])
         case .lines(let lines): lines
         }
     }
@@ -165,6 +180,56 @@ public struct ConflictedFile: Sendable, Hashable {
         }
         result += bytes[position...]
         return result
+    }
+
+    /// What both sides of each conflict started from, by the conflict's index. A
+    /// file says so between its markers only when the repository asks git to, so
+    /// for the rest it comes from the same merge written again with it, which
+    /// leaves the file alone.
+    ///
+    /// git draws a conflict's edges a little differently when it writes what both
+    /// sides started from: lines that both sides have at an edge stay inside, and
+    /// two conflicts close to each other can be one. So a conflict belongs to the
+    /// one whose sides have its lines in them, and gets all of what that one
+    /// started from. One that isn't in any, such as after the file was edited, has
+    /// nothing to compare with.
+    public func bases(from merge: ConflictedFile?) -> [Int: [UInt8]] {
+        var bases: [Int: [UInt8]] = [:]
+        var candidate = 0
+        for (index, conflict) in conflicts.enumerated() {
+            if let base = conflict.base {
+                bases[index] = Array(bytes[base])
+                continue
+            }
+            guard let merge else { continue }
+            let ours = Self.lineSlices(bytes[conflict.ours])
+            let theirs = Self.lineSlices(bytes[conflict.theirs])
+            let match = merge.conflicts[candidate...].firstIndex { other in
+                Self.contains(ours, in: Self.lineSlices(merge.bytes[other.ours]))
+                    && Self.contains(theirs, in: Self.lineSlices(merge.bytes[other.theirs]))
+            }
+            guard let match, let base = merge.conflicts[match].base else { continue }
+            bases[index] = Array(merge.bytes[base])
+            candidate = match
+        }
+        return bases
+    }
+
+    /// The lines of some text, without their ends, since a file on disk can have
+    /// carriage returns that git leaves out of what it stores.
+    private static func lineSlices(_ text: ArraySlice<UInt8>) -> [ArraySlice<UInt8>] {
+        var lines = text.split(separator: 0x0A, omittingEmptySubsequences: false).map { $0.last == 0x0D ? $0.dropLast() : $0 }
+        if text.last == 0x0A || text.isEmpty { lines.removeLast() }
+        return lines
+    }
+
+    /// Whether some lines are next to each other somewhere in others.
+    private static func contains(_ lines: [ArraySlice<UInt8>], in others: [ArraySlice<UInt8>]) -> Bool {
+        guard let first = lines.first else { return true }
+        guard lines.count <= others.count else { return false }
+        return (0...(others.count - lines.count)).contains { start in
+            others[start] == first && others[start..<(start + lines.count)].elementsEqual(lines)
+        }
     }
 
     /// Lines typed by hand, ending with a newline as every line between markers

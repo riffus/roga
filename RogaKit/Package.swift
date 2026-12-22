@@ -106,7 +106,7 @@ let package = Package(
         ),
         .target(
             name: "DiffUI",
-            dependencies: ["GitCore", "ThemeUI"],
+            dependencies: ["GitCore", "IconUI", "ThemeUI"],
             swiftSettings: viewSettings
         ),
         .target(
@@ -156,7 +156,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DiffUITests",
-            dependencies: ["DiffUI", "GitCore", "ThemeUI"],
+            dependencies: ["DiffUI", "GitCore", "IconUI", "ThemeUI"],
             swiftSettings: viewSettings
         ),
         .testTarget(

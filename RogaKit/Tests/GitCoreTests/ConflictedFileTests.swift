@@ -102,6 +102,26 @@ struct ConflictedFileTests {
         #expect(file.resolving([:]) == file.bytes)
     }
 
+    @Test func bothSidesGoInEitherOrder() {
+        let file = parse(merge)
+        #expect(text(file.resolving([0: .both])) == "a\nours\ntheirs one\ntheirs two\nb\n")
+        #expect(text(file.resolving([0: .bothTheirsFirst])) == "a\ntheirs one\ntheirs two\nours\nb\n")
+    }
+
+    @Test func findsWhatEachConflictStartedFrom() {
+        // git keeps lines both sides have inside a conflict when it writes what
+        // they started from, and it joins two conflicts that are close together.
+        let file = parse("<<<<<<< A\nours 1\n=======\ntheirs 1\n>>>>>>> B\nsame\n<<<<<<< A\nours 2\r\n=======\n>>>>>>> B\nrest\n<<<<<<< A\nx\n=======\ny\n>>>>>>> B\n")
+        let merge = parse("<<<<<<< A\nours 1\nsame\nours 2\n||||||| base\nold 1\nsame\nold 2\n=======\ntheirs 1\nsame\n>>>>>>> B\nrest\n<<<<<<< A\nx\n||||||| base\nz\n=======\ny\n>>>>>>> B\n")
+        let bases = file.bases(from: merge).mapValues { String(decoding: $0, as: UTF8.self) }
+        #expect(bases == [0: "old 1\nsame\nold 2\n", 1: "old 1\nsame\nold 2\n", 2: "z\n"])
+        // One that isn't in the merge any more has none.
+        #expect(parse("<<<<<<< A\nedited\n=======\ny\n>>>>>>> B\n").bases(from: merge).isEmpty)
+        // A file that says it itself needs no merge.
+        #expect(merge.bases(from: nil)[1] == Array("z\n".utf8))
+        #expect(file.bases(from: nil).isEmpty)
+    }
+
     @Test func linesTypedEndWithANewline() {
         #expect(ConflictedFile.lines(typed: "one\ntwo") == Array("one\ntwo\n".utf8))
         #expect(ConflictedFile.lines(typed: "one\n") == Array("one\n".utf8))

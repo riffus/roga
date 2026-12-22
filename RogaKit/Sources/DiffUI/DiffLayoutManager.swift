@@ -3,10 +3,9 @@ import GitCore
 
 /// Draws the background of each line across the full width of the view, which
 /// a background color in the text can't do: it would stop where the text does.
-/// It also draws the line under each hunk's band, and the lines above and below
-/// each conflict's band, whose rows are empty in the text. What a hunk's band says
-/// is drawn over the gutter and the text, by `HunkHeaders`, and a conflict's by
-/// `ConflictBar`.
+/// It also draws the line under each hunk's band, whose rows are empty in the text.
+/// What the band says is drawn over the gutter and the text, by `HunkHeaders`, and
+/// so is all of a conflict's card but its lines, by `ConflictCardView`.
 nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDelegate, @unchecked Sendable {
     weak var document: DiffDocument?
     /// Where the text being searched for shows, in order.
@@ -30,17 +29,11 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
         var bands: [HunkBand] = []
-        // Where the lines above and below conflicts' bands go.
-        var conflictLines: [CGFloat] = []
         if let document, let context = NSGraphicsContext.current?.cgContext {
             enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, glyphs, _ in
                 let row = document.lineIndex(atCharacter: self.characterIndexForGlyph(at: glyphs.location))
                 if document.lines[row].kind == .hunkHeader, let band = document.hunkBand(atRow: row), bands.last != band {
                     bands.append(band)
-                }
-                if let conflicts = document.conflicts, let kind = conflicts.rows[row] {
-                    if case .band = kind { conflictLines.append(rect.minY + origin.y) }
-                    if kind.endsBand(before: conflicts.row(after: row)) { conflictLines.append(rect.maxY + origin.y - 1) }
                 }
                 // A fragment is as wide as the text container, which is much
                 // wider than the view, and drawing stops at the view's edge.
@@ -68,14 +61,10 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
                 draw(band, of: document, at: origin)
             }
         }
-        NSColor.separatorColor.setFill()
-        for y in conflictLines {
-            NSRect(x: 0, y: y, width: 1e7, height: 1).fill(using: .sourceOver)
-        }
     }
 
-    /// Stands a conflict's side's lines at the top of their rows rather than the
-    /// bottom, so that the air above a row's text goes under them, and a side's
+    /// Stands a conflict's versions' lines at the top of their rows rather than the
+    /// bottom, so that the air above a row's text goes under them, and a version's
     /// last line doesn't run up against what's under it (decision 140).
     func layoutManager(
         _ layoutManager: NSLayoutManager,
@@ -103,8 +92,8 @@ nonisolated final class DiffLayoutManager: NSLayoutManager, NSLayoutManagerDeleg
 
     private func drawChangedWords(of document: DiffDocument, forGlyphRange glyphs: NSRange, at origin: NSPoint, in context: CGContext) {
         enumerateRects(of: document.changedWords, forGlyphRange: glyphs, at: origin) { index, rect in
-            let line = document.lines[document.lineIndex(atCharacter: document.changedWords[index].location)]
-            guard let color = DiffStyle.changedWordBackground(line.kind) else { return }
+            let row = document.lineIndex(atCharacter: document.changedWords[index].location)
+            guard let color = document.conflicts.map({ $0.rows[row]?.changedWords }) ?? DiffStyle.changedWordBackground(document.lines[row].kind) else { return }
             context.setFillColor(color.cgColor)
             let radius = DiffStyle.changedWordCornerRadius
             context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))

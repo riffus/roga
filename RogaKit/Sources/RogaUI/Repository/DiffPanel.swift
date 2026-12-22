@@ -97,7 +97,7 @@ struct DiffPanel: View {
                 // and keeping a whole side or putting the conflicts back runs
                 // git, so a conflicted file only has the agent, while the
                 // working copy is a fix for its conflict (decision 153).
-                if changes.canAskAgentAboutConflicts, let file = selection.file, let agent = agentSetup(changes, file: file) {
+                if let file = selection.file, let agent = agentSetup(changes, file: file) {
                     agentButton(changes, setup: agent.setup, left: agent.left)
                 }
             } else if let changes, let file = selection.file, let group = selection.group, file.isSubmodule {
@@ -106,9 +106,10 @@ struct DiffPanel: View {
                 let file = selection.shownSubmodule ?? changes.listed(file, in: group)
                 SubmoduleButtons(file: file, group: group, stage: { changes.toggle(file, in: group) }, update: { changes.updateSubmodule(file) })
             } else if let changes, let file = selection.file, let group = selection.group {
-                if group == .conflicted, let conflicts = selection.shown?.conflicts, selection.shown?.file.path == file.path {
+                if let conflicts = selection.shown?.conflicts, selection.shown?.file.path == file.path {
                     let agent = agentSetup(changes, file: file)
-                    if let agent {
+                    // Its menu has it too.
+                    if let agent, !isNarrow {
                         agentButton(changes, setup: agent.setup, left: agent.left)
                     }
                     ConflictFileMenu(
@@ -120,9 +121,6 @@ struct DiffPanel: View {
                         putBack: { changes.putConflictsBack(in: file) }
                     )
                 }
-                // Once a conflicted file has no markers left, marking it resolved
-                // is what's next, so it's orange, as a button that runs now is.
-                let isNext = group == .conflicted && selection.shown?.conflicts?.left == 0 && selection.shown?.file.path == file.path
                 // Discarding comes before staging, as it does on a file's row.
                 if let way = group.discarding(file) {
                     Group {
@@ -137,17 +135,21 @@ struct DiffPanel: View {
                     }
                     .help("\(way.fileTitle) (\(RepositoryCommands.discardFileShortcut.symbols))")
                 }
-                Group {
-                    if isNarrow, let icon = group.stageIcon {
-                        Button(group.stageTitle, icon: icon) { changes.toggle(file, in: group) }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.icon)
-                    } else {
-                        Button(group.stageTitle) { changes.toggle(file, in: group) }
-                            .buttonStyle(.diffHeader(isNext: isNext))
+                // A file with conflicts left is staged by resolving them.
+                if changes.canToggle(file, in: group) {
+                    let title = changes.toggleTitle(file, in: group)
+                    Group {
+                        if isNarrow {
+                            Button(title, icon: group.stageIcon) { changes.toggle(file, in: group) }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.icon)
+                        } else {
+                            Button(title) { changes.toggle(file, in: group) }
+                                .buttonStyle(.diffHeader())
+                        }
                     }
+                    .help("\(title) (\(RepositoryCommands.stageShortcut.symbols))")
                 }
-                .help("\(group.stageTitle) (\(RepositoryCommands.stageShortcut.symbols))")
             }
             if let blame, hasRoomForSwitch {
                 DiffBlameSwitch(showing: .diff, canBlame: canBlame) { _ in blame() }
@@ -183,17 +185,6 @@ struct DiffPanel: View {
                 .help(selection.isFindShown ? "Close Find" : "Find in Diff (\(RepositoryCommands.findShortcut.symbols))")
             LowerPanelSizeButtons(size: $size)
         } content: {
-            VStack(spacing: 0) {
-            if let changes, selection.group == .conflicted, let path = selection.file?.path, let work = changes.agentWork[path] {
-                AgentNote(
-                    work: work,
-                    squashesInto: changes.isJJWorkspace ? changes.jjFixTarget() : nil,
-                    stop: { changes.stopAgent(for: path) },
-                    putBack: { if let file = selection.file { changes.putConflictsBack(in: file) } },
-                    close: { changes.forgetAgentWork(for: path) },
-                    tryAgain: agents?.generation(with: work.agent.id).map { setup in { changes.askAgent(setup) } }
-                )
-            }
             ZStack {
                 switch selection.shown?.content {
                 case .patch(let document):
@@ -208,8 +199,12 @@ struct DiffPanel: View {
                         unstageHunk: changes?.hunkUnstage,
                         squashHunk: changes?.hunkSquash,
                         splitHunk: changes?.hunkSplit,
-                        resolveConflict: changes?.conflictResolve,
-                        agentIsResolving: selection.file.flatMap { changes?.agentWork[$0.path]?.isWorking } == true
+                        resolveConflict: changes?.conflictResolve(asking: agents?.generation()),
+                        conflictStatus: conflictStatus,
+                        keyPressed: { [changes, selection, agents] event in
+                            guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+                            return changes?.pressConflictKey(event.charactersIgnoringModifiers, in: selection, asking: agents?.generation()) ?? false
+                        }
                     )
                 case .submodule(let details):
                     SubmoduleReportView(report: SubmoduleReport(details, path: selection.shown?.file.path ?? ""))
@@ -226,7 +221,6 @@ struct DiffPanel: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-            }
             }
         }
         .onGeometryChange(for: Bool.self) { geometry in
@@ -258,7 +252,7 @@ struct DiffPanel: View {
     /// there's nothing to blame, and while a conflict's buttons need the room.
     private var hasRoomForSwitch: Bool {
         if selection.isFindShown, !hasRoomForTitle { return false }
-        return !isNarrow || selection.file == nil || (canBlame && selection.group != .conflicted)
+        return !isNarrow || selection.file == nil || (canBlame && selection.group != .conflicted && selection.shown?.conflicts == nil)
     }
 
     /// Whether the selected file has a history to blame: a commit's file or an
@@ -268,14 +262,19 @@ struct DiffPanel: View {
         return file.status != .deleted && file.status != .untracked
     }
 
-    /// The agent that can be asked to resolve the selected file's conflicts,
-    /// and how many are left, when there are some and no agent is at work on
-    /// them.
+    /// What the selected file's cards show beside what they keep.
+    private var conflictStatus: ConflictStatus {
+        guard let changes, let path = selection.file?.path, selection.shown?.file.path == path, selection.shown?.conflicts != nil else { return ConflictStatus() }
+        return changes.conflictStatus(of: path, asking: agents?.generation())
+    }
+
+    /// The agent that can be asked about the selected file's conflicts, and how many
+    /// it hasn't said anything about, when there are some.
     private func agentSetup(_ changes: SelectedChanges, file: DiffFile) -> (setup: GenerationSetup, left: Int)? {
-        guard selection.group == .conflicted, let conflicts = selection.shown?.conflicts, selection.shown?.file.path == file.path,
-              conflicts.left > 0, changes.agentWork[file.path]?.isWorking != true, let setup = agents?.generation()
-        else { return nil }
-        return (setup, conflicts.left)
+        guard selection.group == .conflicted, selection.shown?.conflicts != nil, selection.shown?.file.path == file.path else { return nil }
+        let left = changes.conflictsToAskAbout(in: file.path).count
+        guard left > 0, let setup = agents?.generation() else { return nil }
+        return (setup, left)
     }
 
     /// Resolve, with the icon of the agent that Describe runs after it
@@ -287,7 +286,7 @@ struct DiffPanel: View {
                 agent: setup.named,
                 look: .header,
                 choice: AgentChoice(job: .resolve, worktree: worktree),
-                help: Self.agentHelp(setup, worktree: worktree, left: left, squashingInto: changes.isJJWorkspace ? changes.jjFixTarget() : nil)
+                help: Self.agentHelp(setup, worktree: worktree, left: left)
             ) {
                 changes.askAgent(setup)
             }
@@ -300,13 +299,11 @@ struct DiffPanel: View {
     }
 
     /// What asking an agent does, and the exact command, as decision 29 asks.
-    /// What comes after the agent has answered is a squash in a jj
-    /// workspace's fix (decision 153).
-    static func agentHelp(_ setup: GenerationSetup, worktree: String, left: Int, squashingInto change: String?) -> String {
-        let conflicts = left == 1 ? "the conflict" : "the \(left) conflicts"
+    static func agentHelp(_ setup: GenerationSetup, worktree: String, left: Int, shortcut: String? = nil) -> String {
+        let conflicts = left == 1 ? "this conflict" : "these \(left.formatted()) conflicts"
         let command = CommandBlock.copied([.program(ConflictResolutionWriter.command(for: setup.agent, worktree: worktree), showsPath: setup.showsPath)])
-        let review = change.map { "Review the result, then squash the fix into \($0)." } ?? "Review the result before marking the file resolved."
-        return "Resolve \(conflicts) with \(setup.label). Conflicts are supplied via standard input. \(review)\n\n" + command
+        return "Ask \(setup.label) what to keep of \(conflicts)\(shortcut.map { " (\($0))" } ?? ""). "
+            + "The conflicting lines are supplied via standard input. Nothing it suggests goes in the file until you check it.\n\n" + command
     }
 
     /// The worktree the uncommitted changes are in, for opening a file there.
@@ -408,7 +405,7 @@ private struct FileTitle: View {
         if file.isSubmodule { details.append("Submodule") }
         if let conflicts, conflicts.total > 0 {
             if case .worktree = source {
-                details.append(conflicts.left == 0 ? "none left" : "\(conflicts.left) of \(conflicts.total) left")
+                details.append(conflicts.left == 0 ? "No conflicts left" : conflicts.left == 1 ? "1 conflict left" : "\(conflicts.left.formatted()) conflicts left")
             } else {
                 // A recorded change's, which can't be resolved from here
                 // (decision 145).
@@ -520,8 +517,9 @@ private struct DiffText: NSViewRepresentable {
     let squashHunk: ((Int) -> Void)?
     let splitHunk: ((Int) -> Void)?
     let resolveConflict: ((ConflictRequest) -> Void)?
-    /// Whether an agent is working on the conflicts showing.
-    let agentIsResolving: Bool
+    /// What the cards of the conflicts showing have beside what they keep.
+    let conflictStatus: ConflictStatus
+    let keyPressed: (NSEvent) -> Bool
 
     func makeCoordinator() -> Coordinator {
         Coordinator(matchSteps: matchSteps, findCloses: findCloses)
@@ -539,10 +537,12 @@ private struct DiffText: NSViewRepresentable {
         controller.unstageHunk = unstageHunk
         controller.squashHunk = squashHunk
         controller.splitHunk = splitHunk
+        let environment = context.environment
+        controller.makeConflictOutline = { AgentOutlineView.aroundWork(cornerRadius: DiffTextController.conflictCornerRadius) }
+        controller.makeAgentMark = { HostedView(AnyView(AgentMark(state: .working).environment(\.self, environment))) }
         controller.resolveConflict = resolveConflict
-        if (controller.makeConflictOutline != nil) != agentIsResolving {
-            controller.makeConflictOutline = agentIsResolving ? { AgentOutlineView.aroundWork(cornerRadius: 6) } : nil
-        }
+        controller.conflictStatus = conflictStatus
+        controller.keyPressed = keyPressed
         // Before the marks go away, since closing selects the current one.
         context.coordinator.update(findCloses: findCloses)
         // What's marked can be from the document before this one, until the
@@ -596,7 +596,7 @@ struct ConflictFileMenu: View {
             }
             Button("\(sides.ours.keepTitle) version") { keep(.ours) }
             Button("\(sides.theirs.keepTitle) version") { keep(.theirs) }
-            Button("Restore conflicts", action: putBack)
+            Button("Put the conflicts back", action: putBack)
             if let url {
                 Divider()
                 Button("Open in \(Self.appName(opening: url) ?? "default app")") {
@@ -622,142 +622,5 @@ struct ConflictFileMenu: View {
     static func appName(opening url: URL) -> String? {
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else { return nil }
         return FileManager.default.displayName(atPath: app.path(percentEncoded: false)).replacing(/\.app$/, with: "")
-    }
-}
-
-/// What an agent asked to resolve a file's conflicts is doing, or what came of it,
-/// in a strip above the file (decision 60).
-struct AgentNote: View {
-    let work: SelectedChanges.AgentWork
-    /// The change a jj fix goes into, which is where the agent's lines go
-    /// next, in place of marking the file resolved (decision 153).
-    let squashesInto: String?
-    let stop: () -> Void
-    let putBack: () -> Void
-    let close: () -> Void
-    let tryAgain: (() -> Void)?
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            icon
-                .frame(width: 16, height: 16)
-            VStack(alignment: .leading, spacing: 3) {
-                title
-                    .font(.system(size: 12, weight: .medium))
-                if let detail {
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(5)
-                        .textSelection(.enabled)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            buttons
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Palette.hover)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Palette.separator)
-                .frame(height: 1)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    @ViewBuilder private var icon: some View {
-        switch work.phase {
-        case .working: AgentMark(state: .working)
-        case .done: AgentMark(state: .finished)
-        case .failed: Icon.warning.image.foregroundStyle(Palette.red)
-        }
-    }
-
-    @ViewBuilder private var title: some View {
-        switch work.phase {
-        case .working(let since):
-            TimelineView(.periodic(from: since, by: 1)) { context in
-                let title = Self.title(of: work, now: context.date)
-                title.text
-                    .monospacedDigit()
-                    .help(title.spoken)
-                    .accessibilityLabel(title.spoken)
-            }
-        default:
-            let title = Self.title(of: work, now: .now, squashingInto: squashesInto)
-            title.text
-                .help(title.spoken)
-                .accessibilityLabel(title.spoken)
-        }
-    }
-
-    /// What the strip's first line says, after the agent's icon (decision
-    /// 160), as in "✻ Resolving 2 conflicts… 3 s". What VoiceOver reads and
-    /// the tooltip name the agent and its model instead, as in "Claude Code ·
-    /// Opus is resolving 2 conflicts… 3 s".
-    static func title(of work: SelectedChanges.AgentWork, now: Date, squashingInto: String? = nil) -> AgentWords {
-        let conflicts = work.asked == 1 ? "the conflict" : "\(work.asked) conflicts"
-        switch work.phase {
-        case .working(let since):
-            let seconds = max(0, Int(now.timeIntervalSince(since)))
-            return AgentWords(work.agent, "Resolving \(conflicts)… \(seconds) s", named: "\(work.label) is resolving \(conflicts)… \(seconds) s")
-        case .done(_, let resolved, let duration):
-            let seconds = max(1, Int(Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18 + 0.5))
-            let which = resolved == work.asked ? conflicts : "\(resolved) of \(work.asked) conflicts"
-            let next = SelectedChanges.AgentWork.nextStep(squashingInto: squashingInto)
-            return AgentWords(work.agent, "Resolved \(which) in \(seconds) s. " + next, named: "\(work.label) resolved \(which) in \(seconds) s. " + next)
-        case .failed:
-            return AgentWords(work.agent, "Didn't resolve them", named: "\(work.agent.name) didn't resolve them")
-        }
-    }
-
-    private var detail: String? {
-        switch work.phase {
-        case .working: nil
-        case .done(let explanation, _, _): explanation.isEmpty ? nil : explanation
-        case .failed(let message, let output): output.map { message + "\n" + $0 } ?? message
-        }
-    }
-
-    @ViewBuilder private var buttons: some View {
-        HStack(spacing: 4) {
-            switch work.phase {
-            case .working:
-                noteButton("Stop", action: stop)
-            case .done:
-                noteButton("Restore Conflicts", action: putBack)
-                closeButton
-            case .failed:
-                if let tryAgain { noteButton("Try Again", action: tryAgain) }
-                closeButton
-            }
-        }
-    }
-
-    private func noteButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.outlined)
-    }
-
-    /// As tall as the button beside it.
-    private var closeButton: some View {
-        Button("Close", icon: .x) { close() }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.icon(size: 22))
-            .help("Close")
-    }
-}
-
-extension SelectedChanges.AgentWork {
-    var isWorking: Bool {
-        if case .working = phase { true } else { false }
-    }
-
-    /// What the strip says to do once the agent has answered: mark the file
-    /// resolved, or in a jj workspace's fix, squash the fix into the change
-    /// where the conflict starts (decision 153).
-    nonisolated static func nextStep(squashingInto change: String?) -> String {
-        change.map { "Review the changes, then squash the fix into \($0)." } ?? "Review the changes before marking the file resolved."
     }
 }

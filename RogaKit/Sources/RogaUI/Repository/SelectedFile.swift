@@ -91,7 +91,7 @@ final class SelectedFile {
     /// The patch showing, for telling whether looking at the file again found
     /// anything new, and for cutting a hunk out of.
     @ObservationIgnored private(set) var shownPatch: FilePatch?
-    /// What's been resolved in a worktree's conflicted files, which the
+    /// What's been kept in a worktree's conflicted files, which the
     /// uncommitted changes share, so that a conflicted file shows its conflicts
     /// rather than a patch (decision 60).
     @ObservationIgnored var conflictResolution: ConflictResolution?
@@ -104,7 +104,7 @@ final class SelectedFile {
             theirs: ConflictSides.Side(name: "Theirs", detail: "", keepTitle: "Keep theirs", keptTitle: "Kept theirs")
         )
     }
-    /// The conflicted file showing and what's been resolved in it, for telling
+    /// The conflicted file showing and what's been kept of it, for telling
     /// whether reading it again found anything new.
     @ObservationIgnored private var shownConflicts: ConflictResolution.Progress?
     /// The search for the latest text, which typing more cancels.
@@ -207,7 +207,7 @@ final class SelectedFile {
         }
         // A conflicted file is read for its conflicts, whatever its counts
         // say: a jj change's have none (decision 145).
-        if !file.isSubmodule, file.status != .conflicted, let note = Self.note(for: file) {
+        if !file.isSubmodule, file.status != .conflicted, !showsConflicts(file, from: source), let note = Self.note(for: file) {
             shown = Shown(file: file, source: source, content: .note(note))
             shownPatch = nil
             isWaiting = false
@@ -226,7 +226,7 @@ final class SelectedFile {
         self.file = file
         self.source = source
         guard stack == nil else { return }
-        if !file.isSubmodule, let note = Self.note(for: file) {
+        if !file.isSubmodule, !showsConflicts(file, from: source), let note = Self.note(for: file) {
             shown = Shown(file: file, source: source, content: .note(note), isUpdate: true)
             shownPatch = nil
             isWaiting = false
@@ -235,6 +235,15 @@ final class SelectedFile {
         let layout = layout()
         loadingLayout = layout
         loading = Task { await load(file, from: source, in: layout, isRefresh: true) }
+    }
+
+    /// Whether a file of a worktree's shows its conflicts as cards: a conflicted
+    /// one, and one that was staged because every conflict in it has an answer
+    /// (decision 203). One that's just lost an answer is still listed as staged for
+    /// a moment.
+    private func showsConflicts(_ file: DiffFile, from source: PatchSource) -> Bool {
+        guard !file.isSubmodule, let conflictResolution, case .worktree(_, let group, _) = source else { return false }
+        return group == .conflicted || group == .staged && conflictResolution.progress(of: file.path) != nil
     }
 
     /// Stops loading a file, because the commit it belongs to isn't selected
@@ -411,11 +420,11 @@ final class SelectedFile {
                 return
             }
             var conflicts: ConflictSummary?
-            if case .worktree(let worktree, .conflicted, _) = source, let resolution = conflictResolution {
+            if showsConflicts(file, from: source), case .worktree(let worktree, let group, _) = source, let resolution = conflictResolution {
                 if try await loadConflicts(of: file, from: source, in: worktree, layout: layout, resolution: resolution, isRefresh: isRefresh) { return }
-                // Without markers, the file shows as a patch, and its header can
-                // still offer each side's version.
-                conflicts = ConflictSummary(total: 0, left: 0, sides: await nameConflicts(nil))
+                // With nothing left to choose, the file shows as a patch, and its
+                // menu can still offer each side's version.
+                if group == .conflicted { conflicts = ConflictSummary(total: 0, left: 0, sides: await nameConflicts(nil)) }
             }
             let patch = try await session.patch(of: file, from: source, wholeFile: layout == .inline)
             try Task.checkCancellation()
@@ -451,8 +460,8 @@ final class SelectedFile {
         }
     }
 
-    /// Shows a conflicted file's conflicts, with what's been resolved in it, and
-    /// says whether it had any to show.
+    /// Shows a conflicted file's conflicts, with what's been kept of them, and says
+    /// whether it had any to show.
     private func loadConflicts(
         of file: DiffFile,
         from source: PatchSource,
@@ -461,24 +470,19 @@ final class SelectedFile {
         resolution: ConflictResolution,
         isRefresh: Bool
     ) async throws -> Bool {
-        guard let onDisk = try await session.conflictedFile(file.path, in: worktree) else { return false }
+        guard let progress = try await resolution.read(file.path, in: worktree, from: session, needsBases: true, hasIndex: !isJJWorkspace),
+              let first = progress.original.conflicts.first
+        else { return false }
+        let sides = await nameConflicts(progress.versions == nil ? (first.oursLabel, first.theirsLabel, first.baseLabel) : nil)
         try Task.checkCancellation()
-        guard let progress = resolution.progress(of: file.path, onDisk: onDisk), let first = progress.original.conflicts.first else { return false }
-        let sides = await nameConflicts((first.oursLabel, first.theirsLabel, first.baseLabel))
-        try Task.checkCancellation()
-        let summary = ConflictSummary(total: progress.original.conflicts.count, left: progress.left, sides: sides)
+        let summary = ConflictSummary(total: progress.cards.count, left: progress.left, sides: sides)
         if isRefresh, let shown, progress == shownConflicts, shown.conflicts == summary, shownIsAsChosen(in: layout) {
             finishLoading(Shown(file: file, source: source, content: shown.content, isUpdate: true, conflicts: summary), patch: nil, conflicts: progress)
             return true
         }
         let document = await inCodeFont { font in
             await DiffTextBuilder.document(
-                for: progress.original,
-                choices: progress.choices,
-                sides: sides,
-                writtenBy: progress.writtenBy,
-                shownSides: progress.shownSides,
-                in: font
+                for: progress.original, cards: Dictionary(uniqueKeysWithValues: progress.cards.enumerated().map { ($0, $1) }), sides: sides, in: font
             )
         }
         try Task.checkCancellation()
@@ -495,7 +499,7 @@ final class SelectedFile {
         let sides = await nameConflicts((first.oursLabel, first.theirsLabel, first.baseLabel))
         let summary = ConflictSummary(total: conflicted.conflicts.count, left: conflicted.conflicts.count, sides: sides)
         let document = await inCodeFont { font in
-            await DiffTextBuilder.document(for: conflicted, choices: [:], sides: sides, writtenBy: [:], shownSides: [], in: font)
+            await DiffTextBuilder.document(for: conflicted, cards: [:], sides: sides, canResolve: false, in: font)
         }
         try Task.checkCancellation()
         finishLoading(Shown(file: file, source: source, content: .patch(document), isUpdate: isRefresh, conflicts: summary), patch: nil)

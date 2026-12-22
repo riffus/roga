@@ -8,7 +8,7 @@ import Testing
 @testable import DiffUI
 @testable import RogaUI
 
-/// Resolving conflicts in the panels, against real git (decision 60).
+/// Resolving conflicts in the panels, against real git (decisions 60 and 203).
 @Suite(.timeLimit(.minutes(1)))
 struct ConflictResolutionTests {
     struct Worktree {
@@ -37,6 +37,15 @@ struct ConflictResolutionTests {
             await model.check?.value
             await changes.loading?.value
             await selectedFile.loading?.value
+        }
+
+        /// Its card for the only conflict.
+        var card: ConflictCard? { changes.conflicts.progress(of: "a.txt")?.cards.first }
+
+        /// What git says about its files, a line each.
+        func status() async throws -> [String] {
+            let status = try await TestGit.make().text(GitCommand("status", "--porcelain", in: path))
+            return status.split(separator: "\n").map(String.init)
         }
 
         func open() async {
@@ -98,39 +107,119 @@ struct ConflictResolutionTests {
         #expect(work.summary?.sides.ours.detail.hasSuffix("· Ours") == true)
         #expect(work.summary?.sides.theirs.name == "other")
         #expect(work.document?.hasConflicts == true)
-        #expect(work.document?.conflictBands.map(\.conflict) == [0])
-        #expect(work.changes.conflictResolve != nil)
+        // What both started from, for marking the words each changed.
+        #expect(work.card?.base == Array("two\n".utf8))
+        #expect(work.changes.conflictResolve(asking: nil) != nil)
+        #expect(work.changes.conflictsLeft == 1)
+        #expect(work.changes.currentConflict(in: "a.txt") == 0)
+        #expect(!work.changes.canToggle(try #require(work.selectedFile.file), in: .conflicted))
     }
 
-    @Test func choosingASideWritesItAndUndoPutsTheConflictBack() async throws {
+    @Test func checkingASideWritesAndStagesItAndUncheckingPutsTheConflictBack() async throws {
         let work = try await merging()
         let conflicted = try work.read("a.txt")
-        work.changes.resolve(.choose(0, .theirs))
+        work.changes.resolve(.toggle(0, .theirs))
         await work.settled()
         #expect(try work.read("a.txt") == "one\nTHEIRS\nthree\n")
+        #expect(try await work.status() == ["M  a.txt"])
+        #expect(work.changes.loaded?.staged.map(\.path) == ["a.txt"])
+        // Its card stays, for a change of mind.
+        #expect(work.selectedFile.group == .staged)
         #expect(work.summary?.left == 0)
-        #expect(work.document?.conflictBands.first?.kept == "Kept other's")
-        // Writing isn't marking it resolved.
-        #expect(work.changes.loaded?.conflicted.map(\.path) == ["a.txt"])
+        #expect(work.card?.kept == .theirs)
+        #expect(work.changes.conflictsLeft == 0)
+        #expect(work.changes.hasConflicts)
+        #expect(work.changes.conflictResolve(asking: nil) != nil)
 
-        work.changes.resolve(.undo(0))
+        work.changes.resolve(.toggle(0, .theirs))
         await work.settled()
         #expect(try work.read("a.txt") == conflicted)
+        #expect(try await work.status() == ["UU a.txt"])
+        #expect(work.selectedFile.group == .conflicted)
         #expect(work.summary?.left == 1)
+        #expect(work.changes.conflictsLeft == 1)
+    }
+
+    @Test func bothSidesStayInEitherOrder() async throws {
+        let work = try await merging()
+        work.changes.resolve(.toggle(0, .ours))
+        work.changes.resolve(.toggle(0, .theirs))
+        await work.settled()
+        #expect(try work.read("a.txt") == "one\nOURS\nTHEIRS\nthree\n")
+        work.changes.resolve(.swap(0))
+        await work.settled()
+        #expect(try work.read("a.txt") == "one\nTHEIRS\nOURS\nthree\n")
+        // What's staged follows each answer.
+        #expect(try await work.status() == ["M  a.txt"])
+        #expect(try await TestGit.make().text(GitCommand("show", ":a.txt", in: work.path)) + "\n" == "one\nTHEIRS\nOURS\nthree\n")
+    }
+
+    @Test func anAnswerThatChangesNothingCanStillBeTakenBack() async throws {
+        let work = try await merging()
+        // The file is as it is in HEAD, so git doesn't list it any more.
+        work.changes.resolve(.toggle(0, .ours))
+        await work.settled()
+        #expect(try await work.status().isEmpty)
+        work.changes.refresh()
+        await work.settled()
+        #expect(work.changes.loaded?.staged.map(\.path) == ["a.txt"])
+        #expect(work.card?.kept == .ours)
+
+        work.changes.toggle(try #require(work.changes.loaded?.staged.first), in: .staged)
+        await work.settled()
+        #expect(try await work.status() == ["UU a.txt"])
+        #expect(work.card?.kept == nil)
+        #expect(work.changes.loaded?.conflicted.map(\.path) == ["a.txt"])
+        #expect(work.changes.loaded?.staged.isEmpty == true)
     }
 
     @Test func linesWrittenByHandReplaceTheConflict() async throws {
         let work = try await merging()
-        work.changes.resolve(.choose(0, .lines(ConflictedFile.lines(typed: "OURS and THEIRS"))))
+        let conflicted = try work.read("a.txt")
+        work.changes.resolve(.edit(0))
+        await work.settled()
+        // They start from both sides, and nothing is written until they're kept.
+        let draft = try #require(work.card?.draft)
+        #expect(draft.text == "OURS\nTHEIRS")
+        #expect(try work.read("a.txt") == conflicted)
+        draft.text = "OURS and THEIRS"
+        work.changes.resolve(.keepDraft(0))
         await work.settled()
         #expect(try work.read("a.txt") == "one\nOURS and THEIRS\nthree\n")
-        #expect(work.document?.conflictBands.first?.kept == "Manual resolution")
+        #expect(work.card?.kept == .own)
+        #expect(work.card?.draft == nil)
+
+        // Editing again starts from them, and Cancel leaves them kept.
+        work.changes.resolve(.edit(0))
+        await work.settled()
+        #expect(work.card?.draft?.text == "OURS and THEIRS")
+        work.changes.resolve(.cancelDraft(0))
+        await work.settled()
+        #expect(work.card?.kept == .own)
+        #expect(try work.read("a.txt") == "one\nOURS and THEIRS\nthree\n")
+    }
+
+    @Test func keysCheckTheCurrentConflict() async throws {
+        let work = try await merging()
+        #expect(work.changes.pressConflictKey("2", in: work.selectedFile, asking: nil))
+        await work.settled()
+        #expect(work.card?.kept == .theirs)
+        #expect(work.changes.pressConflictKey("3", in: work.selectedFile, asking: nil))
+        await work.settled()
+        #expect(work.card?.kept == .both)
+        #expect(!work.changes.pressConflictKey("4", in: work.selectedFile, asking: nil))
+        // There's no agent to ask.
+        #expect(!work.changes.pressConflictKey("c", in: work.selectedFile, asking: nil))
+        #expect(work.changes.pressConflictKey("e", in: work.selectedFile, asking: nil))
+        await work.settled()
+        // While someone writes, the keys are what they type.
+        #expect(!work.changes.pressConflictKey("1", in: work.selectedFile, asking: nil))
     }
 
     @Test func aFileThatChangedMeanwhileIsntWrittenOver() async throws {
         let work = try await merging()
         try work.write("<<<<<<< HEAD\nan agent\n=======\nwrote this\n>>>>>>> other\n", to: "a.txt")
-        work.changes.resolve(.choose(0, .ours))
+        work.changes.resolve(.toggle(0, .ours))
         await work.settled()
         #expect(try work.read("a.txt") == "<<<<<<< HEAD\nan agent\n=======\nwrote this\n>>>>>>> other\n")
         #expect(work.model.branch.failure?.title == "Can't resolve the conflict in a.txt")
@@ -138,20 +227,39 @@ struct ConflictResolutionTests {
         #expect(work.rows.contains("an agent"))
     }
 
-    @Test func markingItResolvedStagesItAndForgetsWhatWasChosen() async throws {
+    @Test func aFileResolvedOutsideRogaCanBeStaged() async throws {
         let work = try await merging()
-        work.changes.resolve(.choose(0, .both))
+        try work.write("one\nedited by hand\nthree\n", to: "a.txt")
+        work.changes.refresh()
         await work.settled()
+        await work.changes.readingConflicts?.value
         let file = try #require(work.changes.loaded?.conflicted.first)
+        #expect(work.changes.canToggle(file, in: .conflicted))
+        // Commit still waits for it to be staged.
+        #expect(work.changes.conflictsLeft == 1)
         work.changes.toggle(file, in: .conflicted)
         await work.settled()
-        #expect(work.changes.conflicts.progress(of: "a.txt") == nil)
-        #expect(work.changes.loaded?.conflicted.isEmpty == true)
-        #expect(work.changes.loaded?.staged.map(\.path) == ["a.txt"])
-        #expect(try work.read("a.txt") == "one\nOURS\nTHEIRS\nthree\n")
+        #expect(try await work.status() == ["M  a.txt"])
+        #expect(work.changes.conflictsLeft == 0)
+        // Taking it out again says it's conflicted, with what's in it left alone.
+        work.changes.toggle(try #require(work.changes.loaded?.staged.first), in: .staged)
+        await work.settled()
+        #expect(try await work.status() == ["UU a.txt"])
+        #expect(try work.read("a.txt") == "one\nedited by hand\nthree\n")
     }
 
-    @Test func keepingAVersionTakesTheWholeFileAndMarksItResolved() async throws {
+    @Test func committingForgetsWhatWasKept() async throws {
+        let work = try await merging()
+        work.changes.resolve(.toggle(0, .theirs))
+        await work.settled()
+        try await work.git("commit", "--quiet", "--no-edit")
+        work.changes.refresh()
+        await work.settled()
+        #expect(work.changes.conflicts.progress(of: "a.txt") == nil)
+        #expect(!work.changes.hasConflicts)
+    }
+
+    @Test func keepingAVersionTakesTheWholeFileAndStagesIt() async throws {
         let work = try await merging()
         let file = try #require(work.changes.loaded?.conflicted.first)
         work.changes.keep(.theirs, of: file)
@@ -159,6 +267,50 @@ struct ConflictResolutionTests {
         await work.settled()
         #expect(try work.read("a.txt") == "one\nTHEIRS\nthree\n")
         #expect(work.changes.loaded?.conflicted.isEmpty == true)
+    }
+
+    /// A worktree on `main` partway through merging `other`, which deleted the
+    /// `a.txt` that `main` changed.
+    func mergingADeletedFile() async throws -> Worktree {
+        let work = try await merging()
+        try await work.git("merge", "--abort")
+        try await work.git("switch", "--quiet", "other")
+        try await work.git("rm", "--quiet", "a.txt")
+        try await work.git("commit", "--quiet", "--message=Delete it")
+        try await work.git("switch", "--quiet", "main")
+        try await work.git("merge", "other", stops: true)
+        work.model.becameActive()
+        await work.settled()
+        await work.settled()
+        return work
+    }
+
+    @Test func aFileThatOneSideDeletedHasTheSameTwoChecks() async throws {
+        let work = try await mergingADeletedFile()
+        #expect(try await work.status() == ["UD a.txt"])
+        #expect(work.selectedFile.file?.path == "a.txt")
+        #expect(work.card?.isWholeFile == true)
+        #expect(work.card?.theirsNote == "This side deleted the file")
+        #expect(work.rows.contains("OURS"))
+        #expect(work.changes.conflictsLeft == 1)
+
+        work.changes.resolve(.toggle(0, .theirs))
+        await work.settled()
+        #expect(try await work.status() == ["D  a.txt"])
+        #expect(work.changes.conflictsLeft == 0)
+        #expect(work.card?.kept == .theirs)
+
+        work.changes.resolve(.toggle(0, .ours))
+        await work.settled()
+        #expect(try await work.status().isEmpty)
+        #expect(try work.read("a.txt") == "one\nOURS\nthree\n")
+        #expect(work.card?.kept == .ours)
+
+        work.changes.resolve(.toggle(0, .ours))
+        await work.settled()
+        #expect(try await work.status() == ["UD a.txt"])
+        #expect(work.card?.kept == nil)
+        #expect(work.changes.conflictsLeft == 1)
     }
 
     // MARK: Asking an agent
@@ -184,59 +336,76 @@ struct ConflictResolutionTests {
     }
 
     func settledAgent(_ work: Worktree) async {
-        for _ in 0..<200 where work.changes.agentWork["a.txt"]?.isWorking == true {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        for _ in 0..<200 where !work.changes.agentWork.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
         await work.settled()
     }
 
-    @Test func anAgentsLinesAreWrittenForYouToReadOver() async throws {
+    @Test func anAgentsLinesAreAVersionToCheck() async throws {
         let work = try await merging()
-        work.changes.runAgent = agent("<why>Both changed line two, so both stay.</why>\n<conflict n=\"1\">\nOURS\nTHEIRS\n</conflict>")
-        work.changes.askAgent(setup())
-        #expect(work.changes.agentWork["a.txt"]?.isWorking == true)
+        let conflicted = try work.read("a.txt")
+        work.changes.runAgent = agent("<conflict n=\"1\">\n<why>Both changed line two, so both stay.</why>\n<lines>\nOURS\nTHEIRS\n</lines>\n</conflict>")
+        work.changes.resolve(.askAgent(0), asking: setup())
+        #expect(work.changes.conflictStatus(of: "a.txt", asking: setup()).working == [0: "Claude Code is reading both sides…"])
+        #expect(work.changes.conflictsToAskAbout(in: "a.txt").isEmpty)
         await settledAgent(work)
-        #expect(try work.read("a.txt") == "one\nOURS\nTHEIRS\nthree\n")
-        #expect(work.changes.agentWork["a.txt"]?.phase == .done(explanation: "Both changed line two, so both stay.", resolved: 1, duration: .seconds(9)))
-        #expect(work.document?.conflictBands.first?.kept == "Resolved by Claude Code")
-        // It isn't marked resolved until someone says so.
-        #expect(work.changes.loaded?.conflicted.map(\.path) == ["a.txt"])
+        // It's there to check, and the file is as it was until someone does.
+        let suggestion = try #require(work.card?.suggestion)
+        #expect(suggestion.name == "Suggested by Claude Code")
+        #expect(suggestion.reason == "Both changed line two, so both stay.")
+        #expect(work.card?.kept == nil)
+        #expect(try work.read("a.txt") == conflicted)
+        #expect(try await work.status() == ["UU a.txt"])
+        #expect(work.changes.conflictsToAskAbout(in: "a.txt").isEmpty)
 
-        work.changes.resolve(.showSides(0, true))
+        work.changes.resolve(.toggle(0, .suggestion))
         await work.settled()
-        #expect(work.rows.contains("OURS"))
-        #expect(work.document?.conflicts?.labels.values.contains { $0.name == "other" } == true)
         #expect(try work.read("a.txt") == "one\nOURS\nTHEIRS\nthree\n")
+        #expect(try await work.status() == ["M  a.txt"])
 
         work.changes.putConflictsBack(in: try #require(work.selectedFile.file))
         await work.settled()
-        #expect(try work.read("a.txt").contains("<<<<<<< HEAD"))
-        #expect(work.changes.agentWork["a.txt"] == nil)
+        #expect(try work.read("a.txt") == conflicted)
         #expect(work.summary?.left == 1)
+        // What the agent wrote is still there to check.
+        #expect(work.card?.suggestion == suggestion)
     }
 
-    @Test func anAgentThatAnswersNothingSaysSo() async throws {
+    @Test func anAgentThatCantTellSaysWhatsMissing() async throws {
+        let work = try await merging()
+        work.changes.runAgent = agent("<conflict n=\"1\"><why>Nothing says which one is right.</why><unsure/></conflict>")
+        work.changes.askAgent(setup())
+        await settledAgent(work)
+        #expect(work.card?.suggestion == nil)
+        let note = try #require(work.changes.conflictStatus(of: "a.txt", asking: setup()).notes[0])
+        #expect(note.words == "Nothing says which one is right.")
+        // It would say the same again.
+        #expect(!note.canAskAgain)
+        #expect(work.changes.conflictsToAskAbout(in: "a.txt").isEmpty)
+    }
+
+    @Test func anAgentThatAnswersNothingCanBeAskedAgain() async throws {
         let work = try await merging()
         let conflicted = try work.read("a.txt")
         work.changes.runAgent = agent("Better not.")
         work.changes.askAgent(setup())
         await settledAgent(work)
-        guard case .failed(let message, _) = work.changes.agentWork["a.txt"]?.phase else {
-            Issue.record("Expected a failure")
-            return
-        }
-        #expect(message == "Claude Code replied without resolving any of the conflicts.")
+        let note = try #require(work.changes.conflictStatus(of: "a.txt", asking: setup()).notes[0])
+        #expect(note.words.hasPrefix("Claude Code replied without an answer."))
+        #expect(note.canAskAgain)
+        #expect(work.changes.conflictsToAskAbout(in: "a.txt") == [0])
         #expect(try work.read("a.txt") == conflicted)
     }
 
     @Test func stoppingTheAgentChangesNothing() async throws {
         let work = try await merging()
         let conflicted = try work.read("a.txt")
-        work.changes.runAgent = agent("<conflict n=\"1\">\nx\n</conflict>", delay: .seconds(30))
+        work.changes.runAgent = agent("<conflict n=\"1\"><lines>\nx\n</lines></conflict>", delay: .seconds(30))
         work.changes.askAgent(setup())
-        work.changes.stopAgent(for: "a.txt")
+        work.changes.resolve(.stopAgent(0))
         await work.settled()
-        #expect(work.changes.agentWork["a.txt"] == nil)
+        #expect(work.changes.agentWork.isEmpty)
+        #expect(work.card?.suggestion == nil)
+        #expect(work.changes.conflictsToAskAbout(in: "a.txt") == [0])
         #expect(try work.read("a.txt") == conflicted)
     }
 

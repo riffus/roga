@@ -164,6 +164,11 @@ public final class DiffStackController: NSObject {
         self.scrollView = scrollView
         super.init()
         scrollView.documentView = stack
+        scrollView.heldHeight = { [weak self] in
+            guard let self else { return 0 }
+            return barHeight + (index(at: filesInView.minY).map { self.items[$0].rowHeight } ?? 0)
+        }
+        scrollView.bar = { [weak self] in self?.bar }
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
@@ -328,6 +333,19 @@ public final class DiffStackController: NSObject {
         }
     }
 
+    /// Has another click do the same as one on a button in the bar just did, for as
+    /// long as the pointer stays there. The bar moves up as the files scroll, and a
+    /// second click would otherwise go to whatever came under it.
+    public func repeatClick(_ action: @escaping () -> Void) {
+        guard let event = NSApp?.currentEvent, event.type == .leftMouseUp || event.type == .leftMouseDown else { return }
+        (scrollView as? DiffStackScrollView)?.repeatClick(at: NSEvent.mouseLocation, action: action)
+    }
+
+    /// Lets a click go to what's under the pointer again, as after a key.
+    public func stopRepeatingClicks() {
+        (scrollView as? DiffStackScrollView)?.stopRepeating()
+    }
+
     /// Scrolls the text of a file sideways to a match in it, if it isn't in view.
     public func revealMatch(in id: AnyHashable) {
         diffs[id]?.controllers.forEach { $0.scrollToCurrentMatch() }
@@ -378,6 +396,15 @@ public final class DiffStackController: NSObject {
     /// place as it scrolls, such as the bar, is moved along here.
     private func place() {
         guard !isPlacing else { return }
+        placeOnce()
+        guard shift != 0 else { return }
+        let distance = shift
+        shift = 0
+        // This places everything again.
+        scroll(to: scrollView.contentView.bounds.minY + distance)
+    }
+
+    private func placeOnce() {
         isPlacing = true
         defer { isPlacing = false }
         let visible = scrollView.contentView.bounds
@@ -519,6 +546,7 @@ public final class DiffStackController: NSObject {
             // With nowhere further to go, the file goes back.
             if scrollView.contentView.bounds.minY == y { place() }
         }
+        diff.shifted = { [weak self] distance in self?.shift += distance }
         diff.newControllers = { [weak self, weak diff] in
             guard let self, let diff, let id = diffs.first(where: { $0.value === diff })?.key else { return }
             prepare(diff, for: id)
@@ -552,6 +580,10 @@ public final class DiffStackController: NSObject {
         }
     }
 
+    /// How far to scroll once everything's in its place, so that the version of a
+    /// conflict that was clicked stays under the pointer.
+    private var shift: CGFloat = 0
+
     private func finishBuild(of id: AnyHashable, version: Int, _ text: DiffStackText?) {
         guard builds[id]?.version == version else { return }
         // Without its text, it's asked for again once something about it changes.
@@ -574,6 +606,8 @@ private final class Diff {
     var version: Int?
     /// Says that the text scrolled up or down by itself, and how far.
     var scrolled: ((CGFloat) -> Void)?
+    /// Says that a newer text has what was clicked somewhere else, and how far off.
+    var shifted: ((CGFloat) -> Void)?
     /// Says that there's another diff view, which has no commands yet.
     var newControllers: (() -> Void)?
     /// How far down the stack has put the text.
@@ -592,6 +626,7 @@ private final class Diff {
             guard let self, let controller else { return }
             controllerScrolled(controller)
         }
+        controller.shifted = { [weak self] distance in self?.shifted?(distance) }
         controllers.append(controller)
         view.halves = controllers.map(\.view)
     }
@@ -701,6 +736,50 @@ private final class DiffHalves: NSView {
 final class DiffStackScrollView: NSScrollView {
     override class var isCompatibleWithResponsiveScrolling: Bool { false }
 
+    /// How much of the top is under the bar and the row of the file that's there.
+    var heldHeight: () -> CGFloat = { 0 }
+
+    /// The bar, where a click is always the bar's own.
+    var bar: () -> NSView? = { nil }
+    /// What another click does while the pointer is still where a button in the bar
+    /// was clicked, once that has scrolled something else under it.
+    private(set) var repeated: (pointer: NSPoint, action: () -> Void)?
+    private lazy var repeater = ClickRepeater()
+
+    func repeatClick(at pointer: NSPoint, action: @escaping () -> Void) {
+        repeated = (pointer, action)
+        repeater.action = { [weak self] in self?.repeated?.action() }
+    }
+
+    func stopRepeating() { repeated = nil }
+
+    /// Whether a click with the pointer here, in the window's screen, is one more of
+    /// the button's. A hand that's only clicking moves it a point or two.
+    func repeats(at pointer: NSPoint) -> Bool {
+        guard let first = repeated?.pointer else { return false }
+        return abs(pointer.x - first.x) <= 3 && abs(pointer.y - first.y) <= 3
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard let hit, repeated != nil, NSApp?.currentEvent?.type == .leftMouseDown else { return hit }
+        return target(of: hit, pointer: NSEvent.mouseLocation)
+    }
+
+    /// What takes a click that would go to a view.
+    func target(of hit: NSView, pointer: NSPoint) -> NSView {
+        guard repeats(at: pointer) else {
+            stopRepeating()
+            return hit
+        }
+        return bar().map(hit.isDescendant(of:)) == true ? hit : repeater
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        stopRepeating()
+        super.scrollWheel(with: event)
+    }
+
     /// Whether the swipe under way moves one file's text sideways. The pointer goes
     /// over several files in a swipe, so it's decided here, once, as the fingers
     /// start to move.
@@ -717,6 +796,15 @@ final class DiffStackScrollView: NSScrollView {
         }
         return isSideways && canScroll
     }
+}
+
+/// Takes a click in place of what has scrolled under the pointer.
+final class ClickRepeater: NSView {
+    var action: (() -> Void)?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) { action?() }
 }
 
 private final class StackView: NSView {

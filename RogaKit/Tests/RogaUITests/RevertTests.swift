@@ -235,7 +235,7 @@ struct RevertTests {
         #expect(dialog.terminal.suffix(2) == [.comment("Undo Revert runs"), .command(["revert", "--abort"])])
         #expect(dialog.buttons.map(\.title) == ["Undo Revert", "Resolve"])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .primary])
-        #expect(work.branch.unfinished?.title == "Reverting da9ff973 · 1 conflict")
+        #expect(work.branch.unfinished?.title == "Reverting da9ff973 · 1 file conflicts")
 
         work.branch.undoConflict()
         await settled(work)

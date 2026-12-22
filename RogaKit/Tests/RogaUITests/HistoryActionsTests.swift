@@ -290,7 +290,7 @@ struct HistoryActionsTests {
 
         #expect(work.branch.conflict?.work == .cherryPick(commit: tip))
         #expect(try message(work).title == "The cherry-pick stopped on a conflict")
-        #expect(work.branch.unfinished?.title == "Cherry-picking \(tip.hex.prefix(8)) · 1 conflict")
+        #expect(work.branch.unfinished?.title == "Cherry-picking \(tip.hex.prefix(8)) · 1 file conflicts")
         #expect(work.branch.unfinished?.work?.abortArguments == ["cherry-pick", "--abort"])
 
         work.branch.undoConflict()

@@ -593,6 +593,7 @@ final class RepositoryModel {
             if isJJWorkspace { return uncommittedFiles > 0 && selectedChanges.canRunJJEdit }
             return !branch.isBusy && branch.unfinished == nil
         }
+        selectedChanges.isPartway = { [weak branch] in branch?.unfinished?.work != nil }
         selectedChanges.lookAgain = { [weak self] in self?.lookAgain() }
         selectedChanges.onLeftOut = { [weak branch] words in branch?.announce(words, undo: nil, lingers: true) }
         selectedChanges.onIgnore = { [weak branch] words in branch?.announce(words, undo: nil) }

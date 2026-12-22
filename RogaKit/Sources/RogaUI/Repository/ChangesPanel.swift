@@ -204,7 +204,10 @@ struct ChangesPanel: View {
                     guard NSApp.currentEvent?.isRepeatedClick != true else { return }
                     selection.discard(file, in: group)
                 }
-            }, instead: group == .unstaged ? { file in
+            }, instead: group == .conflicted ? { file in
+                // One with conflicts left is staged by resolving them.
+                selection.canToggle(file, in: group) ? nil : .nothing
+            } : group == .unstaged ? { file in
                 // A submodule's row has the button that's right for it, which
                 // staging isn't unless it records new commits (decision 75).
                 switch file.submoduleStaging {
@@ -396,9 +399,7 @@ private struct GroupOfFiles: View {
             }
             HStack(spacing: 4) {
                 discardIcon(discardTitle)
-                if let icon = group.stageIcon {
-                    headingIconButton(icon, title: stageTitle, action: toggleAll)
-                }
+                headingIconButton(group.stageIcon, title: stageTitle, action: toggleAll)
             }
         }
     }
@@ -496,21 +497,18 @@ extension WorktreeChanges.Group {
         }
     }
 
-    /// What staging or unstaging a file of the group is called. Staging a conflict
-    /// tells git it's resolved.
+    /// What staging or unstaging a file of the group is called.
     var stageTitle: String {
         switch self {
-        case .conflicted: "Mark Resolved"
-        case .unstaged, .untracked: "Stage File"
+        case .conflicted, .unstaged, .untracked: "Stage File"
         case .staged: "Unstage File"
         }
     }
 
-    /// The icon for staging a file, or nil for one that says it in words.
-    var stageIcon: Icon? {
+    /// The icon for staging a file.
+    var stageIcon: Icon {
         switch self {
-        case .conflicted: nil
-        case .unstaged, .untracked: .stage
+        case .conflicted, .unstaged, .untracked: .stage
         case .staged: .unstage
         }
     }

@@ -148,7 +148,7 @@ struct WorktreeMenuTests {
             upstream: UpstreamCounts(ahead: 1)
         )
         let details = WorktreeMenu.details(for: conflicted)
-        #expect(details.map(\.text) == ["Rebasing main · 2 conflicts", "↑1", "~/agents/fix-login"])
+        #expect(details.map(\.text) == ["Rebasing main · 2 files conflict", "↑1", "~/agents/fix-login"])
         #expect(details.first?.color != nil)
         #expect(details.dropFirst().allSatisfy { $0.color == nil })
 
@@ -287,12 +287,12 @@ struct WorktreeMenuTests {
             )
         }
         let working = details(.working, .claude, "Run the test suite")
-        #expect(working.map(\.text) == ["Run the test suite", "6 min", "Rebasing main · 2 conflicts", "~/agents/fix-login"])
+        #expect(working.map(\.text) == ["Run the test suite", "6 min", "Rebasing main · 2 files conflict", "~/agents/fix-login"])
         #expect(working.first?.icons.count == 1)
         #expect(working.first?.spoken == "Claude Code: Run the test suite")
         #expect(working.first?.color == nil)
         let waiting = details(.waiting(.permission), .codex, "git push")
-        #expect(waiting.map(\.text) == ["Approval required: git push", "6 min", "Rebasing main · 2 conflicts", "~/agents/fix-login"])
+        #expect(waiting.map(\.text) == ["Approval required: git push", "6 min", "Rebasing main · 2 files conflict", "~/agents/fix-login"])
         #expect(waiting.prefix(2).allSatisfy { $0.color == WorktreeMenu.agentWaitingColor })
         let question = details(.waiting(.question), .claude, "Wants a plan approved")
         #expect(question.prefix(2).map(\.text) == ["Wants a plan approved", "6 min"])
@@ -333,7 +333,7 @@ struct WorktreeMenuTests {
             agent: agent
         )
         let choice = WorktreeMenu.choice(for: facts, isCurrent: false, now: start.addingTimeInterval(65 * 60)) {}
-        #expect(choice.details.map(\.text) == [line, "1 hr 5 min", "Rebasing main · 2 conflicts", "↑2", "~/agents/fix-login"])
+        #expect(choice.details.map(\.text) == [line, "1 hr 5 min", "Rebasing main · 2 files conflict", "↑2", "~/agents/fix-login"])
         // The line widens the menu to its limit.
         #expect(RefMenu.make([.choice(choice)]).items.compactMap { $0.view?.frame.width } == [480])
 
@@ -345,7 +345,7 @@ struct WorktreeMenuTests {
         // The agent's words are cut at their end, and the folder keeps room
         // for its name.
         #expect(widths[0] < whole[0] && widths[0] >= 24)
-        #expect(widths[4] >= 80)
+        #expect(widths[4] >= RefMenu.detailWidth("…/fix-login"))
         let separators = 4 * RefMenu.detailWidth(" · ")
         #expect(abs(widths.reduce(0, +) + separators - room) < 0.001)
 

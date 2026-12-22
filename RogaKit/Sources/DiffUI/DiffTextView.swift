@@ -10,6 +10,11 @@ final class DiffTextView: NSTextView {
     /// button on a band.
     var isCovered: ((NSPoint) -> Bool)?
 
+    /// Says that someone clicked a place in the window without selecting any text.
+    var clicked: ((NSPoint) -> Void)?
+    /// Handles a key, and returns whether it did.
+    var keyPressed: ((NSEvent) -> Bool)?
+
     /// Says that the text has been given the keyboard.
     var focused: (() -> Void)?
 
@@ -17,6 +22,23 @@ final class DiffTextView: NSTextView {
         guard super.becomeFirstResponder() else { return false }
         focused?()
         return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if keyPressed?(event) != true { super.keyDown(with: event) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let hadSelection = selectedRange().length > 0
+        // This returns when the button is let go. A click that only takes away a
+        // selection has done what it was for.
+        super.mouseDown(with: event)
+        guard event.clickCount == 1, !hadSelection, selectedRange().length == 0,
+              event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty, let window
+        else { return }
+        let end = window.mouseLocationOutsideOfEventStream
+        guard abs(end.x - event.locationInWindow.x) < 4, abs(end.y - event.locationInWindow.y) < 4 else { return }
+        clicked?(event.locationInWindow)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

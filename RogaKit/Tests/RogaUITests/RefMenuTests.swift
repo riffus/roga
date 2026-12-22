@@ -211,8 +211,8 @@ struct RefMenuTests {
     }
 
     @Test func aChoicesSecondLineReadsAsOnePieceOfText() {
-        let choice = RefMenu.Choice(title: "agent/add-tests", details: [RefMenu.Detail("Rebasing main · 2 conflicts", color: .red), RefMenu.Detail("~/agents/add-tests")]) {}
-        #expect(choice.detailText == "Rebasing main · 2 conflicts · ~/agents/add-tests")
+        let choice = RefMenu.Choice(title: "agent/add-tests", details: [RefMenu.Detail("Rebasing main · 2 files conflict", color: .red), RefMenu.Detail("~/agents/add-tests")]) {}
+        #expect(choice.detailText == "Rebasing main · 2 files conflict · ~/agents/add-tests")
         #expect(choice.details.allSatisfy { !$0.canBeCutShort })
     }
 

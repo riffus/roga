@@ -74,8 +74,7 @@ final class SelectedChanges {
     @ObservationIgnored var lookAgain: () -> Void = {}
     /// Asks the worktree's model to select the row for uncommitted changes.
     @ObservationIgnored var showChanges: () -> Void = {}
-    /// Says that what's been resolved in a conflicted file has changed, by its
-    /// path.
+    /// Says that what's kept in a conflicted file has changed, by its path.
     @ObservationIgnored var conflictsChanged: (String) -> Void = { _ in }
     /// Says in the title row which submodules staging left out, and why
     /// (decision 75).
@@ -110,12 +109,18 @@ final class SelectedChanges {
     /// The load in progress, which a newer one cancels.
     @ObservationIgnored private(set) var loading: Task<Void, Never>?
     @ObservationIgnored private var patience: Task<Void, any Error>?
-    /// What's been resolved in each conflicted file, which the diff panel shows
-    /// (decision 60).
+    /// What's kept of each conflict in the conflicted files, which their cards
+    /// show (decisions 60 and 203).
     @ObservationIgnored let conflicts = ConflictResolution()
+    /// Whether a merge, a rebase or other work is still stopped here, while which
+    /// what was kept of its conflicts can change.
+    @ObservationIgnored var isPartway: () -> Bool = { false }
+    /// Reading the conflicted files, for how many conflicts there are.
+    @ObservationIgnored private(set) var readingConflicts: Task<Void, Never>?
     /// The conflict being written to its file, which the next one waits for, so
     /// that each starts from what the last one wrote.
     @ObservationIgnored private(set) var resolving: Task<Void, Never>?
+    @ObservationIgnored private var resolves = 0
     @ObservationIgnored private let session: RepositorySession
     @ObservationIgnored private let worktree: String
 
@@ -198,17 +203,32 @@ final class SelectedChanges {
         if case .loaded(let changes) = files { changes } else { nil }
     }
 
-    /// Stages a file, or takes it back out if it's a staged one. Staging a conflict
-    /// says it's resolved.
+    /// Stages a file, or takes it back out if it's a staged one. A file whose
+    /// conflicts were resolved here gets them back as it's taken out, and one with
+    /// conflicts left can't be staged (decision 203).
     func toggle(_ file: DiffFile, in group: WorktreeChanges.Group) {
+        guard canToggle(file, in: group) else { return }
         // The row as it's listed now, which has what's been read about a
         // submodule since the file was selected, for the row it moves to.
         let file = listed(file, in: group)
-        if group == .conflicted {
-            conflicts.forget(file.path)
-            agentWork[file.path] = nil
+        if group == .staged, conflicts.isAnswered(file.path) {
+            putConflictsBack(in: file)
+        } else if group == .staged, conflicts.wasStagedHere(file.path) {
+            apply(.unresolve([file]), from: group)
+        } else {
+            apply(group == .staged ? .unstage([file]) : .stage([file]), from: group)
         }
-        apply(group == .staged ? .unstage([file]) : .stage([file]), from: group)
+    }
+
+    /// Whether a file can be staged, or taken back out: any but one that still has
+    /// conflicts to resolve.
+    func canToggle(_ file: DiffFile, in group: WorktreeChanges.Group) -> Bool {
+        group != .conflicted || file.isSubmodule || conflicts.hasNothingLeft(in: file.path)
+    }
+
+    /// What staging a file or taking it back out is called.
+    func toggleTitle(_ file: DiffFile, in group: WorktreeChanges.Group) -> String {
+        group == .staged && conflicts.isAnswered(file.path) ? "Put the Conflicts Back" : group.stageTitle
     }
 
     /// Stages or takes back out the file selected, the way Space and the menu do.
@@ -232,7 +252,9 @@ final class SelectedChanges {
 
     /// Stages or takes back out every file in a group that the filter leaves.
     func toggleAll(in group: WorktreeChanges.Group) {
-        toggle(in: group) { [fileList] changes in fileList.matching(changes[group], in: group) }
+        toggle(in: group) { [fileList, conflicts] changes in
+            fileList.matching(changes[group], in: group).filter { group != .staged || !conflicts.wasStagedHere($0.path) }
+        }
     }
 
     /// Stages every file that isn't, untracked ones too, or takes every
@@ -243,8 +265,10 @@ final class SelectedChanges {
         toggle(in: .untracked) { $0.untracked }
     }
 
+    /// The files whose conflicts were resolved here stay, since taking them out
+    /// would put the conflicts back.
     func unstageEverything() {
-        toggle(in: .staged) { $0.staged }
+        toggle(in: .staged) { [conflicts] in $0.staged.filter { !conflicts.wasStagedHere($0.path) } }
     }
 
     /// Stages or takes back out every file under a folder of a group.
@@ -307,83 +331,216 @@ final class SelectedChanges {
 
     // MARK: Resolving conflicts
 
-    /// Resolves one of the selected file's conflicts, or puts one back, when it's
-    /// showing its conflicts (decision 60).
-    var conflictResolve: ((ConflictRequest) -> Void)? {
-        guard selectedFile.shown?.conflicts?.total ?? 0 > 0, case .worktree(_, .conflicted, _) = selectedFile.shown?.source else { return nil }
-        return { [weak self] request in self?.resolve(request) }
+    /// How many conflicts are left in all of the files, which is what Commit waits
+    /// for.
+    var conflictsLeft: Int {
+        (loaded?.conflicted ?? []).reduce(0) { $0 + conflicts.left(in: $1.path, hasIndex: !isJJWorkspace) }
     }
 
-    /// Writes what resolves a conflict into the selected file, or puts the conflict
-    /// back as it was, and shows the file again.
+    /// Whether there are conflicts, or were some that have an answer now.
+    var hasConflicts: Bool {
+        guard let loaded else { return false }
+        return !loaded.conflicted.isEmpty || loaded.staged.contains { conflicts.isAnswered($0.path) }
+    }
+
+    /// The conflict that someone last pointed at, answered or went to.
+    private(set) var pointedConflict: ConflictResolution.Place?
+
+    /// The conflict in a file that the keys act on: the last one someone did
+    /// something with, or the first that's left.
+    func currentConflict(in path: String) -> Int? {
+        guard selectedFile.file?.path == path, let cards = conflicts.progress(of: path)?.cards else { return nil }
+        if let pointedConflict, pointedConflict.path == path, cards.indices.contains(pointedConflict.index) { return pointedConflict.index }
+        return cards.firstIndex { !$0.isResolved } ?? 0
+    }
+
+    func point(at conflict: ConflictResolution.Place) {
+        if pointedConflict != conflict { pointedConflict = conflict }
+    }
+
+    /// What someone does about the selected file's conflicts, when it's showing
+    /// some that can be resolved.
+    func conflictResolve(asking agent: GenerationSetup?) -> ((ConflictRequest) -> Void)? {
+        guard selectedFile.shown?.conflicts?.total ?? 0 > 0, case .worktree(_, let group, _) = selectedFile.shown?.source,
+              group == .conflicted || group == .staged else { return nil }
+        return { [weak self] request in self?.resolve(request, asking: agent) }
+    }
+
+    /// Does what someone asked for on one of a file's cards, and writes the file
+    /// when that changes what it keeps.
     ///
-    /// - Parameter shown: What's showing the file, when it isn't the diff panel.
-    func resolve(_ request: ConflictRequest, in shown: SelectedFile? = nil) {
+    /// - Parameters:
+    ///   - shown: What's showing the file, when it isn't the diff panel.
+    ///   - agent: The agent to ask, for the button that does.
+    func resolve(_ request: ConflictRequest, in shown: SelectedFile? = nil, asking agent: GenerationSetup? = nil) {
         let shown = shown ?? selectedFile
-        guard let file = shown.file, shown.group == .conflicted else { return }
+        guard let file = shown.file else { return }
+        let index = request.conflict
+        point(at: ConflictResolution.Place(path: file.path, index: index))
+        if case .askAgent = request { return askAgent(agent, about: index, in: shown) }
+        if case .stopAgent = request { return stopAgent(for: file.path, conflict: index) }
+        if case .makeCurrent = request { return }
         update(file, failure: "Can't resolve the conflict in \(file.name)") { progress in
+            guard progress.cards.indices.contains(index) else { return }
             switch request {
-            case .choose(let conflict, let choice):
-                progress.choices[conflict] = choice
-                progress.writtenBy[conflict] = nil
-            case .undo(let conflict):
-                progress.choices[conflict] = nil
-                progress.writtenBy[conflict] = nil
-                progress.shownSides.remove(conflict)
-            case .showSides(let conflict, let shows):
-                if shows { progress.shownSides.insert(conflict) } else { progress.shownSides.remove(conflict) }
+            case .toggle(_, let version): progress.cards[index].toggle(version)
+            case .keepBoth: progress.cards[index].kept = .both
+            case .swap: progress.cards[index].swap()
+            case .edit:
+                guard progress.cards[index].draft == nil else { return }
+                let draft = ConflictDraft(Self.draft(for: index, of: progress))
+                progress.cards[index].draft = draft
+                progress.cards[index].draftLines = draft.lineCount
+            case .resizeDraft: progress.cards[index].draftLines = progress.cards[index].draft?.lineCount ?? 0
+            case .keepDraft:
+                guard let draft = progress.cards[index].draft else { return }
+                progress.cards[index].own = ConflictedFile.lines(typed: draft.text)
+                progress.cards[index].kept = .own
+                progress.cards[index].draft = nil
+            case .cancelDraft: progress.cards[index].draft = nil
+            case .askAgent, .stopAgent, .makeCurrent: break
             }
         }
     }
 
-    /// Changes what's been resolved in a conflicted file, writes the file when
-    /// that changes what it has, and shows it again. Each change waits for the one
-    /// before, so that it starts from what that one wrote.
+    /// What writing lines starts from: the ones written before, or what's kept, or
+    /// both sides.
+    private static func draft(for index: Int, of progress: ConflictResolution.Progress) -> String {
+        let card = progress.cards[index]
+        let conflict = progress.original.conflicts[index]
+        let lines = switch card.kept {
+        case nil: card.own ?? progress.original.lines(.both, for: conflict)
+        default: card.choice.map { progress.original.lines($0, for: conflict) } ?? []
+        }
+        let text = String(decoding: lines, as: UTF8.self)
+        return text.hasSuffix("\n") ? String(text.dropLast()) : text
+    }
+
+    /// Does what a key does to the current conflict of a file, and says whether it
+    /// did anything: 1 and 2 check a side, 3 checks both, E writes lines and C asks
+    /// the agent (decision 203).
+    func pressConflictKey(_ key: String?, in shown: SelectedFile, asking agent: GenerationSetup?) -> Bool {
+        guard let path = shown.file?.path, let index = currentConflict(in: path), shown.shown?.conflicts?.total ?? 0 > 0,
+              let card = conflicts.progress(of: path)?.cards[index], card.draft == nil
+        else { return false }
+        let request: ConflictRequest? = switch key?.lowercased() {
+        case "1": .toggle(index, .ours)
+        case "2": .toggle(index, .theirs)
+        case "3" where !card.isWholeFile: .keepBoth(index)
+        case "e" where !card.isWholeFile: .edit(index)
+        case "c" where !card.isWholeFile && agent != nil: .askAgent(index)
+        default: nil
+        }
+        guard let request else { return false }
+        resolve(request, in: shown, asking: agent)
+        return true
+    }
+
+    /// Changes what's kept in a conflicted file, writes the file when that changes
+    /// what it has, and shows it again. Each change waits for the one before, so
+    /// that it starts from what that one wrote.
+    ///
+    /// The file is staged once every conflict has an answer, which is how git hears
+    /// that they're resolved, and taken back out of the index when one hasn't any
+    /// more (decision 203).
     private func update(_ file: DiffFile, failure: String, _ change: @escaping (inout ConflictResolution.Progress) -> Void) {
+        let path = file.path
+        inTurn { [self] in
+            guard let before = conflicts.progress(of: path) else { return }
+            var progress = before
+            change(&progress)
+            guard progress != before else { return }
+            if progress.versions == nil {
+                do {
+                    if progress.current != before.current {
+                        try await session.write(progress.current, replacing: before.current, at: path, in: worktree)
+                    }
+                    conflicts.remember(progress, for: path)
+                    stageAnswers(file, before: before, after: progress)
+                } catch {
+                    onFailure?(failure, error)
+                }
+            } else {
+                conflicts.remember(progress, for: path)
+                stageAnswers(file, before: before, after: progress)
+            }
+            await showConflictsAgain(in: path)
+        }
+    }
+
+    /// Runs something that writes a conflicted file once whatever was asked for
+    /// before it is done.
+    private func inTurn(_ work: @escaping () async -> Void) {
         let previous = resolving
+        resolves += 1
+        let number = resolves
         resolving = Task {
             await previous?.value
-            defer { resolving = nil }
-            guard var progress = conflicts.progress(of: file.path) else { return }
-            let before = progress.current
-            change(&progress)
-            do {
-                if progress.current != before {
-                    try await session.write(progress.current, replacing: before, at: file.path, in: worktree)
-                }
-                conflicts.remember(progress, for: file.path)
-            } catch {
-                onFailure?(failure, error)
+            await work()
+            if number == resolves { resolving = nil }
+        }
+    }
+
+    /// Tells git what a file's answers come to, when they've changed that.
+    private func stageAnswers(_ file: DiffFile, before: ConflictResolution.Progress, after: ConflictResolution.Progress) {
+        let wasAnswered = before.left == 0, isAnswered = after.left == 0
+        guard wasAnswered || isAnswered, !isJJWorkspace else { return }
+        let from: WorktreeChanges.Group = wasAnswered ? .staged : .conflicted
+        let file = listed(file, in: from)
+        if after.versions != nil {
+            guard before.keptSide != after.keptSide else { return }
+            apply(after.keptSide.map { .keep($0, of: file, isAgain: wasAnswered) } ?? .putBack(file), from: from)
+        } else if wasAnswered != isAnswered {
+            apply(isAnswered ? .stage([file]) : .unresolve([file]), from: from)
+        } else if before.current != after.current {
+            apply(.stageAgain(file), from: from)
+        }
+    }
+
+    /// Shows a conflicted file with what's kept of it now, wherever it shows.
+    private func showConflictsAgain(in path: String) async {
+        conflictsChanged(path)
+        guard selectedFile.stack == nil, let file = selectedFile.file, file.path == path, let source = selectedFile.source else { return }
+        selectedFile.refresh(file, from: source)
+        await selectedFile.loading?.value
+    }
+
+    /// Reads each conflicted file, for how many conflicts are left and which files
+    /// have nothing left to choose.
+    private func readConflicts(in changes: WorktreeChanges) {
+        readingConflicts?.cancel()
+        let paths = changes.conflicted.filter { !$0.isSubmodule }.map(\.path)
+            + changes.staged.map(\.path).filter(conflicts.isAnswered)
+        guard !paths.isEmpty else {
+            readingConflicts = nil
+            return
+        }
+        readingConflicts = Task { [session, worktree] in
+            let before = paths.map(conflicts.hasNothingLeft)
+            for path in paths {
+                _ = try? await conflicts.read(path, in: worktree, from: session, needsBases: false, hasIndex: !isJJWorkspace)
+                if Task.isCancelled { return }
             }
-            conflictsChanged(file.path)
-            guard selectedFile.file?.path == file.path, let changes = loaded else { return }
-            selectedFile.refresh(file, from: source(.conflicted, changes))
-            await selectedFile.loading?.value
+            // Whether a file can be staged is on its row.
+            if paths.map(conflicts.hasNothingLeft) != before { revision += 1 }
         }
     }
 
     // MARK: Asking an agent
 
-    /// An agent resolving a file's conflicts, or what came of it (decision 60).
+    /// An agent reading some of a file's conflicts (decisions 60 and 203).
     struct AgentWork: Equatable {
-        enum Phase: Equatable {
-            case working(since: Date)
-            case done(explanation: String, resolved: Int, duration: Duration)
-            case failed(message: String, output: String?)
-        }
-
+        var id: Int
+        var path: String
+        var conflicts: Set<Int>
         var agent: NamedAgent
-        /// The agent and its model, as Describe names them.
-        var label: String
-        /// How many conflicts it was asked about.
-        var asked: Int
-        var phase: Phase
     }
 
-    /// What agents are doing or did about each conflicted file, by its path.
-    private(set) var agentWork: [String: AgentWork] = [:]
-    /// The agents running, by the file's path, which Stop cancels.
-    @ObservationIgnored private var agentRuns: [String: Task<Void, Never>] = [:]
+    /// What agents are reading now.
+    private(set) var agentWork: [AgentWork] = []
+    /// The agents running, by their work's number, which Stop cancels.
+    @ObservationIgnored private var agentRuns: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored private var agentsAsked = 0
     /// Runs an agent's command with its standard input, which tests replace.
     @ObservationIgnored var runAgent: (@Sendable (ProgramCommand, [UInt8]) async throws -> ProgramResult)?
 
@@ -398,92 +555,143 @@ final class SelectedChanges {
         !isJJWorkspace || jjFixTarget() != nil
     }
 
-    /// The agent resolving a file's conflicts, by its name, while one is.
-    var agentAtWork: String? {
-        agentWork.values.first(where: \.isWorking)?.agent.name
+    /// The agent reading a file's conflicts, by its name, while one is.
+    var agentAtWork: String? { agentWork.first?.agent.name }
+
+    /// The conflicts in a file that an agent could still say something about, and
+    /// that none is reading.
+    func conflictsToAskAbout(in path: String) -> [Int] {
+        guard canAskAgentAboutConflicts, let progress = conflicts.progress(of: path) else { return [] }
+        let read = agentWork.filter { $0.path == path }.reduce(into: Set<Int>()) { $0.formUnion($1.conflicts) }
+        return progress.unasked.filter { !read.contains($0) }
     }
 
-    /// Asks the agent Describe runs to resolve the selected file's conflicts that
-    /// are left, and writes what it sends back in their place, for someone to
-    /// read over. It's the default agent from Settings › Agents (decision 89),
-    /// and it runs as Describe does (decision 41).
+    /// Asks the agent Describe runs what it would keep of a file's conflicts, and
+    /// adds its answers to their cards. It never checks them itself, so nothing it
+    /// says is in the file until someone checks it (decision 203). It's the default
+    /// agent from Settings › Agents (decision 89), and it runs as Describe does
+    /// (decision 41).
     ///
-    /// - Parameter shown: What's showing the file, when it isn't the diff panel.
-    func askAgent(_ setup: GenerationSetup?, in shown: SelectedFile? = nil) {
+    /// - Parameters:
+    ///   - conflict: The one to ask about, or nil for all that are left.
+    ///   - shown: What's showing the file, when it isn't the diff panel.
+    func askAgent(_ setup: GenerationSetup?, about conflict: Int? = nil, in shown: SelectedFile? = nil) {
         let shown = shown ?? selectedFile
-        guard let setup, canAskAgentAboutConflicts, let file = shown.file, shown.group == .conflicted, agentRuns[file.path] == nil,
-              let sides = shown.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path), progress.left > 0
-        else { return }
+        guard let setup, let file = shown.file, let sides = shown.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path) else { return }
         let path = file.path
-        let open = progress.original.conflicts.indices.filter { progress.choices[$0] == nil }
+        let asked = conflictsToAskAbout(in: path).filter { conflict == nil || $0 == conflict }
+        guard !asked.isEmpty else { return }
+        let agent = setup.named
         let request = ConflictResolutionRequest(
             worktree: worktree,
             path: path,
             ours: .init(name: sides.ours.name, detail: sides.ours.detail),
             theirs: .init(name: sides.theirs.name, detail: sides.theirs.detail),
-            conflicts: open.map { Self.agentConflict($0, of: progress.original) }
+            conflicts: asked.map { Self.agentConflict($0, of: progress.original, base: progress.cards[$0].base) }
         )
-        func work(_ phase: AgentWork.Phase) -> AgentWork {
-            AgentWork(agent: setup.named, label: setup.label, asked: open.count, phase: phase)
+        /// Puts what came of it on the cards, as long as they're for the same file.
+        func answer(_ change: @escaping (inout ConflictResolution.Progress, _ position: Int, _ index: Int) -> Void) {
+            update(file, failure: "Can't show what \(agent.name) said about \(file.name)") { [original = progress.original] progress in
+                guard progress.original == original else { return }
+                for (position, index) in asked.enumerated() { change(&progress, position, index) }
+            }
         }
-        guard request.fits else {
-            agentWork[path] = work(.failed(message: "These conflicts are too big to send to \(setup.agent.name). Resolve them here or in your editor.", output: nil))
-            return
+        func fail(_ words: String) {
+            answer { progress, _, index in progress.notes[index] = .init(words: words, icon: agent.icon, isFailure: true) }
         }
+        guard request.fits else { return fail("Too big to send to \(agent.name)") }
         let run = runAgent ?? { [programs = setup.programs] command, input in
             try await programs.run(command, input: input)
         }
-        agentWork[path] = work(.working(since: Date()))
-        agentRuns[path] = Task {
-            defer { agentRuns[path] = nil }
+        agentsAsked += 1
+        let id = agentsAsked
+        agentWork.append(AgentWork(id: id, path: path, conflicts: Set(asked), agent: agent))
+        agentRuns[id] = Task {
             do {
                 let resolution = try await ConflictResolutionWriter.resolve(request, with: setup.agent, run: run)
                 try Task.checkCancellation()
-                // Someone may have resolved some of them meanwhile, and those stay.
-                update(file, failure: "Unable to save \(setup.agent.name) output for \(file.name)") { progress in
-                    for (asked, index) in open.enumerated() where progress.choices[index] == nil {
-                        guard let text = resolution.lines[asked] else { continue }
-                        progress.choices[index] = .lines(ConflictedFile.lines(typed: text))
-                        progress.writtenBy[index] = setup.agent.name
+                answer { progress, position, index in
+                    guard let said = resolution.answers[position] else {
+                        progress.notes[index] = .init(words: "\(agent.name) left this one out", icon: agent.icon, isFailure: true)
+                        return
                     }
+                    guard let lines = said.lines else {
+                        progress.notes[index] = .init(words: said.reason, icon: agent.icon, isFailure: false)
+                        return
+                    }
+                    progress.notes[index] = nil
+                    progress.cards[index].suggestion = ConflictCard.Suggestion(
+                        lines: ConflictedFile.lines(typed: lines), name: "Suggested by \(agent.name)", reason: said.reason,
+                        keepTitle: "Keep \(agent.name)'s", keptTitle: "Kept \(agent.name)'s"
+                    )
                 }
-                await resolving?.value
-                let written = conflicts.progress(of: path).map { progress in open.filter { progress.writtenBy[$0] != nil }.count } ?? 0
-                agentWork[path] = written == 0 ? nil : work(.done(explanation: resolution.explanation, resolved: written, duration: resolution.duration))
             } catch is CancellationError {
-                agentWork[path] = nil
             } catch {
                 let output = (error as? CommitMessageError)?.output
-                agentWork[path] = work(.failed(message: String(describing: error), output: output))
+                fail([String(describing: error), output].compactMap(\.self).joined(separator: "\n"))
             }
+            if !Task.isCancelled { await resolving?.value }
+            agentWork.removeAll { $0.id == id }
+            agentRuns[id] = nil
         }
     }
 
-    /// Stops the agent resolving a file's conflicts, which changes nothing.
-    func stopAgent(for path: String) {
-        agentRuns[path]?.cancel()
-        agentRuns[path] = nil
-        agentWork[path] = nil
+    /// Stops the agent reading a file's conflicts, or one of them, which changes
+    /// nothing.
+    func stopAgent(for path: String, conflict: Int? = nil) {
+        for work in agentWork where work.path == path && (conflict.map(work.conflicts.contains) ?? true) { stop(work.id) }
     }
 
-    /// Stops every agent resolving conflicts here and lets go of what they
-    /// said, as when a jj fix is squashed or abandoned, which takes away the
-    /// files they wrote to or would write to (decision 153).
+    /// Stops every agent reading conflicts here, as when a jj fix is squashed or
+    /// abandoned, which takes away the files they're about (decision 153).
     func forgetAgents() {
-        for run in agentRuns.values { run.cancel() }
-        agentRuns = [:]
-        agentWork = [:]
+        for work in agentWork { stop(work.id) }
     }
 
-    /// Lets go of what an agent said about a file, once it's been read.
-    func forgetAgentWork(for path: String) {
-        guard agentRuns[path] == nil else { return }
-        agentWork[path] = nil
+    private func stop(_ id: Int) {
+        agentRuns.removeValue(forKey: id)?.cancel()
+        agentWork.removeAll { $0.id == id }
+    }
+
+    /// What a file's cards show beside what they keep.
+    ///
+    /// - Parameter agent: The agent that can be asked.
+    func conflictStatus(of path: String, asking agent: GenerationSetup?) -> ConflictStatus {
+        var status = ConflictStatus()
+        status.current = currentConflict(in: path)
+        if canAskAgentAboutConflicts, let agent {
+            status.agent = ConflictStatus.Agent(
+                title: "Ask \(agent.named.shortName)", icon: agent.named.icon, help: DiffPanel.agentHelp(agent, worktree: worktree, left: 1, shortcut: "C")
+            )
+        }
+        for work in agentWork where work.path == path {
+            for conflict in work.conflicts { status.working[conflict] = "\(work.agent.name) is reading both sides…" }
+        }
+        for (conflict, note) in conflicts.progress(of: path)?.notes ?? [:] {
+            status.notes[conflict] = ConflictStatus.Note(words: note.words, icon: note.icon, canAskAgain: note.isFailure)
+        }
+        return status
+    }
+
+    /// What the cards in view show that can change without their text changing.
+    struct ConflictLook: Equatable {
+        var selected: String?
+        var pointed: ConflictResolution.Place?
+        var work: [AgentWork]
+        var notes: [String: [Int: ConflictResolution.Note]]
+    }
+
+    var conflictLook: ConflictLook {
+        let paths = ((loaded?.conflicted ?? []) + (loaded?.staged ?? [])).map(\.path)
+        return ConflictLook(
+            selected: selectedFile.file?.path, pointed: pointedConflict, work: agentWork,
+            notes: Dictionary(paths.compactMap { path in conflicts.progress(of: path).map { (path, $0.notes) } }) { first, _ in first }
+        )
     }
 
     /// A conflict as an agent is sent it, with a few of the file's lines on each
     /// side, but never into the conflicts next to it.
-    static func agentConflict(_ index: Int, of file: ConflictedFile) -> ConflictResolutionRequest.Conflict {
+    static func agentConflict(_ index: Int, of file: ConflictedFile, base: [UInt8]? = nil) -> ConflictResolutionRequest.Conflict {
         let conflict = file.conflicts[index]
         let floor = index > 0 ? file.conflicts[index - 1].range.upperBound : 0
         let ceiling = index + 1 < file.conflicts.count ? file.conflicts[index + 1].range.lowerBound : file.bytes.count
@@ -505,53 +713,62 @@ final class SelectedChanges {
         return ConflictResolutionRequest.Conflict(
             before: text(file.bytes[start..<conflict.range.lowerBound]),
             ours: text(file.bytes[conflict.ours]),
-            base: conflict.base.map { text(file.bytes[$0]) },
+            base: (conflict.base.map { file.bytes[$0] } ?? base?[...]).map(text),
             theirs: text(file.bytes[conflict.theirs]),
             after: text(file.bytes[conflict.range.upperBound..<end])
         )
     }
 
-    /// Puts a file's conflicts back: as Roga first read them when it has resolved
-    /// some, or as git first wrote them otherwise, such as after an editor or an
-    /// agent resolved them outside Roga.
+    /// Puts a file's conflicts back: as Roga first read them when some have an
+    /// answer from here, or as git first wrote them otherwise, such as after an
+    /// editor or an agent resolved them outside Roga. The lines that someone or an
+    /// agent wrote stay on the cards, unchecked.
     func putConflictsBack(in file: DiffFile) {
-        agentWork[file.path] = nil
-        if let progress = conflicts.progress(of: file.path), !progress.choices.isEmpty {
-            update(file, failure: "Can't undo conflict resolution in \(file.name)") { progress in
-                progress.choices = [:]
-                progress.writtenBy = [:]
-                progress.shownSides = []
+        let failure = "Can't put the conflicts back in \(file.name)"
+        if let progress = conflicts.progress(of: file.path), progress.cards.contains(where: { $0.isResolved || $0.draft != nil }) {
+            update(file, failure: failure) { progress in
+                for index in progress.cards.indices {
+                    progress.cards[index].kept = nil
+                    progress.cards[index].draft = nil
+                }
             }
             return
         }
         // git writes the conflicts again from its index, which nothing here
         // writes to in a jj workspace (decision 141).
         guard !isJJWorkspace else { return }
-        conflicts.forget(file.path)
-        let previous = resolving
-        resolving = Task {
-            await previous?.value
-            defer { resolving = nil }
-            do {
-                try await session.putConflictsBack(in: file.path, in: worktree)
-            } catch {
-                onFailure?("Can't undo conflict resolution in \(file.name)", error)
-            }
-            refresh()
+        write(file, failure: failure) { [session, worktree] in try await session.putConflictsBack(in: file.path, in: worktree) }
+    }
+
+    /// Takes one side's whole version of a conflicted file, which stages it. The
+    /// parts that merged cleanly go too, so this is for a file such as a lockfile.
+    func keep(_ side: ConflictSide, of file: DiffFile) {
+        let version: ConflictVersionID = side == .ours ? .ours : .theirs
+        let progress = conflicts.progress(of: file.path)
+        // Its card has the two versions, and is where this is taken back.
+        if progress?.versions != nil {
+            guard progress?.cards[0].keeps(version) == false else { return }
+            update(file, failure: "Can't keep a version of \(file.name)") { $0.cards[0].toggle(version) }
+            return
+        }
+        let isStaged = progress?.left == 0
+        write(file, failure: "Can't keep a version of \(file.name)") { [self] in
+            if isStaged { try await session.unresolve(file.path, in: worktree) }
+            try await session.keep(side, of: file.path, in: worktree)
+            conflicts.stagedHere([file.path])
         }
     }
 
-    /// Takes one side's whole version of a conflicted file, and marks it resolved.
-    func keep(_ side: ConflictSide, of file: DiffFile) {
-        conflicts.forget(file.path)
-        let previous = resolving
-        resolving = Task {
-            await previous?.value
-            defer { resolving = nil }
+    /// Has git write a conflicted file, whatever was kept of it here, and lists the
+    /// files again.
+    private func write(_ file: DiffFile, failure: String, _ run: @escaping () async throws -> Void) {
+        inTurn { [self] in
+            await applyingIndexChanges?.value
+            conflicts.forget(file.path)
             do {
-                try await session.keep(side, of: file.path, in: worktree)
+                try await run()
             } catch {
-                onFailure?("Can't keep a version of \(file.name)", error)
+                onFailure?(failure, error)
             }
             refresh()
             lookAgain()
@@ -973,9 +1190,15 @@ final class SelectedChanges {
         let place = isMovingSelection ? before.firstIndex { $0.group == group && $0.file?.path == path } : nil
 
         let changed = change.applied(to: loaded)
+        if group == .conflicted { conflicts.stagedHere(change.files.map(\.path)) }
+        if let path = change.keptVersion { conflicts.isWriting(path, true) }
         files = .loaded(changed)
         onLoad?(changed)
-        if isMovingSelection, selectedFile.stack != nil, let path {
+        if isMovingSelection, selectedFile.stack == nil, let path, change.keepsSelection || conflicts.isAnswered(path),
+           let (group, file) = changed.place(of: path, startingWith: group) {
+            // A file's cards stay in view as the last one gets an answer.
+            selectedFile.refresh(file, from: source(group, changed))
+        } else if isMovingSelection, selectedFile.stack != nil, let path {
             // In one scroll a checked file stays where it is, and one that's gone
             // leaves the selection to the file after it.
             if let (group, file) = changed.place(of: path, startingWith: group) {
@@ -1010,10 +1233,14 @@ final class SelectedChanges {
                     // shows how things really are. What didn't come back stays ready,
                     // because its patch is the only copy.
                     discards += ([next] + indexChanges).reversed().compactMap(\.broughtBack)
+                    for path in indexChanges.compactMap(\.keptVersion) { conflicts.isWriting(path, false) }
                     indexChanges = []
                     hunkTakenFrom = nil
+                    // Its card would say that it's kept.
+                    if let path = next.keptVersion { conflicts.forget(path) }
                     onFailure?(next.failureTitle, error)
                 }
+                if let path = next.keptVersion { conflicts.isWriting(path, false) }
             }
             applyingIndexChanges = nil
             let looksAgain = looksAgainAfterIndexChanges
@@ -1045,6 +1272,13 @@ final class SelectedChanges {
         switch change {
         case .stage(let files): try await session.stage(files, in: worktree)
         case .unstage(let files): try await session.unstage(files, in: worktree)
+        case .stageAgain(let file): try await session.stage([file], in: worktree)
+        case .unresolve(let files):
+            for file in files { try await session.unresolve(file.path, in: worktree) }
+        case .keep(let side, let file, let isAgain):
+            if isAgain { try await session.unresolve(file.path, in: worktree) }
+            try await session.keep(side, of: file.path, in: worktree)
+        case .putBack(let file): try await session.putConflictsBack(in: file.path, in: worktree)
         case .stageHunk(let hunk, _, _): try await session.stage(hunk, in: worktree)
         case .unstageHunk(let hunk, _, _): try await session.unstage(hunk, in: worktree)
         case .discard(let files, let group):
@@ -1093,9 +1327,12 @@ final class SelectedChanges {
             // read again, so that the row doesn't lose its words on every look.
             if let loaded { changes.keepSubmodules(readIn: loaded) }
             listings += 1
-            files = .loaded(changes)
             onLoad?(changes)
+            conflicts.follow(changes, isPartway: isPartway())
+            if !isJJWorkspace { changes.addAnswered(conflicts) }
+            files = .loaded(changes)
             readSubmodules(in: changes)
+            readConflicts(in: changes)
             if selectedFile.stack != nil {
                 selectInStack(of: changes, selectingFirstFile: selectingFirstFile)
                 return
@@ -1140,7 +1377,7 @@ final class SelectedChanges {
             if selectingFirstFile { selectedFile.show(file, from: source(group, changes)) } else { selectedFile.refresh(file, from: source(group, changes)) }
             return
         }
-        let first = StackedFiles.files(of: changes, isJJ: isJJWorkspace).first
+        let first = StackedFiles.files(of: changes, isJJ: isJJWorkspace, answered: conflicts.answered).first
         selectedFile.show(first?.file, from: first.map { source($0.group, changes) })
     }
 
@@ -1179,6 +1416,16 @@ final class SelectedChanges {
 private enum IndexChange {
     case stage([DiffFile])
     case unstage([DiffFile])
+    /// Stages a file that's staged already, after one of its conflicts got another
+    /// answer.
+    case stageAgain(DiffFile)
+    /// Takes files whose conflicts were resolved here back out of the index, so that
+    /// git counts them as conflicted again.
+    case unresolve([DiffFile])
+    /// Takes one side's version of a file that has no conflict markers.
+    case keep(ConflictSide, of: DiffFile, isAgain: Bool)
+    /// Puts back the conflict of a file that has no markers.
+    case putBack(DiffFile)
     case discard([DiffFile], from: WorktreeChanges.Group)
     /// `isLast`, here and in the two below, says that it's the file's only hunk, so
     /// the file leaves its list too.
@@ -1195,7 +1442,8 @@ private enum IndexChange {
     /// The files that leave their list, which the selection can't stay on.
     var files: [DiffFile] {
         switch self {
-        case .stage(let files), .unstage(let files), .discard(let files, _): files
+        case .stage(let files), .unstage(let files), .unresolve(let files), .discard(let files, _): files
+        case .stageAgain(let file), .keep(_, let file, _), .putBack(let file): [file]
         case .discardHunk(_, let file, let isLast), .stageHunk(_, let file, let isLast), .unstageHunk(_, let file, let isLast):
             isLast ? [file] : []
         case .discardEverything, .bringBack, .ignore: []
@@ -1204,8 +1452,25 @@ private enum IndexChange {
 
     var isDiscard: Bool {
         switch self {
-        case .stage, .unstage, .stageHunk, .unstageHunk, .ignore: false
+        case .stage, .unstage, .stageAgain, .unresolve, .keep, .putBack, .stageHunk, .unstageHunk, .ignore: false
         case .discard, .discardHunk, .discardEverything, .bringBack: true
+        }
+    }
+
+    /// Whether the selected file stays selected in the list it moves to, since it's
+    /// still being resolved.
+    var keepsSelection: Bool {
+        switch self {
+        case .stageAgain, .unresolve, .keep, .putBack: true
+        default: false
+        }
+    }
+
+    /// The path of the file that a card says one side's version of is kept.
+    var keptVersion: String? {
+        switch self {
+        case .keep(_, let file, _), .putBack(let file): file.path
+        default: nil
         }
     }
 
@@ -1217,6 +1482,10 @@ private enum IndexChange {
         switch self {
         case .stage(let files): files.count == 1 ? "Can't stage \(files[0].name)" : "Can't stage the files"
         case .unstage(let files): files.count == 1 ? "Can't unstage \(files[0].name)" : "Can't unstage the files"
+        case .stageAgain(let file): "Can't stage \(file.name)"
+        case .unresolve(let files): files.count == 1 ? "Can't put the conflicts back in \(files[0].name)" : "Can't put the conflicts back"
+        case .keep(_, let file, _): "Can't keep a version of \(file.name)"
+        case .putBack(let file): "Can't put the conflicts back in \(file.name)"
         case .discard(let files, _): files.count == 1 ? "Can't discard \(files[0].name)" : "Can't discard the files"
         case .discardHunk(_, let file, _): "Can't discard the hunk of \(file.name)"
         case .stageHunk(_, let file, _): "Can't stage the hunk of \(file.name)"
@@ -1248,6 +1517,10 @@ private enum IndexChange {
         switch self {
         case .stage(let files): changes.staging(files)
         case .unstage(let files): changes.unstaging(files)
+        case .stageAgain: changes
+        case .keep(_, let file, let isAgain): isAgain ? changes : changes.staging([file])
+        case .unresolve(let files): changes.unresolving(files)
+        case .putBack(let file): changes.unresolving([file])
         case .discard(let files, _): changes.discarding(files)
         case .discardHunk(_, let file, let isLast): isLast ? changes.discarding([file]) : changes
         // A file's other hunks stay where they are, and the next list says where
@@ -1297,6 +1570,35 @@ extension WorktreeChanges {
         changes.staged.sort { $0.path < $1.path }
         changes.unstaged.sort { $0.path < $1.path }
         return changes
+    }
+
+    /// How the lists will look once these files are conflicted again, until git says
+    /// for itself.
+    func unresolving(_ moved: [DiffFile]) -> WorktreeChanges {
+        var changes = self
+        let paths = Set(moved.map(\.path))
+        changes.staged.removeAll { paths.contains($0.path) }
+        changes.unstaged.removeAll { paths.contains($0.path) }
+        changes.conflicted.removeAll { paths.contains($0.path) }
+        for var file in moved {
+            file.status = .conflicted
+            changes.conflicted.append(file)
+        }
+        changes.conflicted.sort { $0.path < $1.path }
+        return changes
+    }
+
+    /// Adds the files whose conflicts have answers that make them what they are in
+    /// `HEAD`, which git doesn't list, so that their answers can still be changed.
+    mutating func addAnswered(_ conflicts: ConflictResolution) {
+        let missing = conflicts.answered.subtracting((conflicted + staged).map(\.path))
+        guard !missing.isEmpty else { return }
+        staged += missing.map { path in
+            var file = DiffFile(status: .modified, path: path, oldMode: 0o100644, newMode: 0o100644)
+            file.lines = DiffFile.LineCounts(added: 0, removed: 0)
+            return file
+        }
+        staged.sort { $0.path < $1.path }
     }
 
     /// How the lists will look once git has taken these files back out of the
