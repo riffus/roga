@@ -47,7 +47,7 @@
   // How much faster a commit goes while others wait for it.
   const hurry = 3;
   // How long the light takes to go around an agent's merge, once, as on the
-  // app's Generate button.
+  // app's Describe button.
   const lightTime = 1150;
 
   const sections = Object.fromEntries(
@@ -282,8 +282,7 @@
     head(main, (mac.heading + lastMerge) / 2);
     merge(third, main, lastMerge);
 
-    // The replay is coming in the next release, so its branch isn't merged
-    // yet, and it goes on past the band.
+    // The replay's branch isn't merged, and it goes on past the band.
     const turn = Math.min(replay.bottom - row, items[0] - 4 * row);
     head(main, replay.heading);
     fork(main, replay.heading, next, 1);
@@ -388,8 +387,9 @@
       }
     }
 
-    // HEAD's ring, on the newest commit on main. Lines stop at the ring, which
-    // leaves a gap around the dot.
+    // HEAD's ring, on the newest commit on main and in main's color, as the
+    // ring in the app has its branch's (decision 200). Lines stop at the ring,
+    // which leaves a gap around the dot.
     for (const dot of history.heads) {
       const ring = element("g", { style: `--c: var(--lane-${dot.color})` }, layer);
       const knock = element("circle", { class: "graph-knock", cx: dot.x, cy: dot.y, r: 0 }, ring);

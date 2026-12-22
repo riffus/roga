@@ -62,14 +62,13 @@
     --agent-light: #e8590c;
     --agent-glow: rgb(232 89 12 / 0.45);
     --agent-light-width: 2.5px;
-    /* The graph's lanes and the current branch, in the app's Monokai colors
-       (decision 27). */
+    /* The graph's lines, in the app's Monokai colors (decision 27). Main is
+       always the first, pink (decision 199). */
     --lane-0: #db1c61;
     --lane-1: #10819e;
     --lane-2: #608a00;
     --lane-3: #7240c0;
     --lane-4: #968505;
-    --current: #547a02;
   }
 
   @media (prefers-color-scheme: dark) {
@@ -94,7 +93,6 @@
       --lane-2: #a6e22e;
       --lane-3: #ae81ff;
       --lane-4: #e6db74;
-      --current: #a6e22e;
     }
   }
 
@@ -117,7 +115,6 @@
     --lane-2: #a6e22e;
     --lane-3: #ae81ff;
     --lane-4: #e6db74;
-    --current: #a6e22e;
     --knock: var(--band);
   }
 
@@ -154,7 +151,7 @@
 
   .graph-head {
     fill: none;
-    stroke: var(--current);
+    stroke: var(--c);
   }
 
   .graph-track {
@@ -355,8 +352,7 @@
     font-size: 0.9375rem;
   }
 
-  /* The same shape as the "Coming in the next release" pill, in the hero's
-     colors. Its text takes the accent, so it stands out from the muted name
+  /* A pill whose text takes the accent, so it stands out from the muted name
      beside it. */
   .beta {
     display: inline-block;
@@ -798,16 +794,6 @@
     font-size: 1.125rem;
   }
 
-  .soon {
-    display: inline-block;
-    margin-bottom: 1rem;
-    padding: 0.125rem 0.625rem;
-    border: 1px solid var(--band-line);
-    border-radius: 1rem;
-    color: var(--band-muted);
-    font-size: 0.8125rem;
-  }
-
   .frames {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1190,13 +1176,13 @@
               <span class="tray">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.6a9 9 0 0 1 12.4 0M9.1 16.1a4.2 4.2 0 0 1 5.8 0"/><circle cx="12" cy="19.4" r="0.6" fill="currentColor"/></svg>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/></svg>
-                <span>Wed Dec 16&nbsp;&nbsp;2:55 PM</span>
+                <span>Mon Dec 21&nbsp;&nbsp;7:12 PM</span>
               </span>
             </div>
             <svg class="hut" viewBox="335 140 515 545" aria-hidden="true"><use href="#house"/></svg>
             <picture>
               <source media="(prefers-color-scheme: dark)" srcset="/shots/window-dark.webp">
-              <img class="window" src="/shots/window-light.webp" width="2880" height="1800" alt="Roga with repositories and their worktrees in the sidebar, history with a row for each worktree an agent is working in, and the changed files and their diffs under the commit message.">
+              <img class="window" src="/shots/window-light.webp" width="2880" height="1800" alt="Roga with repositories and their worktrees in the sidebar, history with a row above each branch an agent is working on, and the changed files and their diffs under the commit message.">
             </picture>
           </div>
         </div>
@@ -1208,10 +1194,10 @@
   <section class="feature" data-graph="agents">
     <div class="wide">
       <h2>Track agents across worktrees.</h2>
-      <p>The sidebar shows which worktrees have agents working, waiting for input or finished. In history, each busy worktree has a row above the commits with how many files changed, what its agent is doing and for how long. A click on the row opens its changes. Status works with Claude Code and Codex, through hooks you install from Settings, and with OpenCode, which needs no setup.</p>
+      <p>The sidebar shows which worktrees have agents working, waiting for input or finished. In history, each busy worktree has a row right above its branch, with how many files changed, what its agent is doing and for how long. A click on the row opens its changes. Status works with Claude Code and Codex, through hooks you install from Settings, and with OpenCode, which needs no setup.</p>
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="/shots/agents-dark.webp">
-        <img class="crop" src="/shots/agents-light.webp" width="2276" height="1076" loading="lazy" alt="Five agent worktrees in the sidebar: two working, one waiting for approval and two finished. Above the commits, three rows show the changed files and what each agent is doing. The one waiting to download map tiles is selected, with its changes open beside history.">
+        <img class="crop" src="/shots/agents-light.webp" width="2276" height="1076" loading="lazy" alt="Five agent worktrees in the sidebar: two working, one waiting for approval and two finished. In history, the rows above three of their branches show how many files changed and what each agent is doing. The one waiting to download map tiles is selected, with its changes open beside history.">
       </picture>
     </div>
   </section>
@@ -1301,7 +1287,6 @@
 
   <section class="band" data-graph="replay">
     <div class="wide">
-      <span class="soon">Coming in the next release</span>
       <h2>Git history as a metro map.</h2>
       <p>Replay commits and branches over time, ending on a poster that sums up the selected history. Export the replay as a video or save the final map as an image.</p>
       <ul class="frames">
@@ -1317,7 +1302,7 @@
         <li><strong>Built for large repositories.</strong> Roga loads visible history as needed. In our Linux kernel benchmark, branch checkout took about 0.4 seconds. <a href="https://github.com/tmarkovski/roga/blob/main/docs/performance/2026-11-03-actions-waiting-on-background-work.md">View the measurements.</a></li>
         <li><strong>Works with your Git setup.</strong> Roga uses your installed Git, configuration and repositories. Switch between Roga and the terminal as you work.</li>
         <li><strong>Free and open source.</strong> Available under Apache 2.0. <a href="https://github.com/tmarkovski/roga">View the source on GitHub.</a></li>
-        <li><strong>Planned:</strong> file history, search and&nbsp;blame.</li>
+        <li><strong>Planned:</strong> searching commits by message and&nbsp;author.</li>
       </ul>
     </div>
   </section>
