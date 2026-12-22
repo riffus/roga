@@ -20,6 +20,7 @@ struct FilesPane: View {
     /// Whether diffs show only their hunks or the whole file (decision 74).
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
     @AppStorage(DiffSettings.isSideBySide) private var isSideBySide = false
+    @Environment(AgentProvider.self) private var agents: AgentProvider?
 
     private var files: StackedFiles { model.stackedFiles }
     private var changes: SelectedChanges { model.selectedChanges }
@@ -44,7 +45,8 @@ struct FilesPane: View {
         .onChange(of: Listed(isChanges: changes.isSelected, revision: changes.revision, files: commit.files, subject: commit.listed), initial: true) {
             files.follow()
         }
-        .onChange(of: changes.agentWork) { files.stack.prepareAgain() }
+        .onChange(of: changes.conflictLook) { files.stack.prepareAgain() }
+        .onChange(of: agents?.generation()?.label) { files.stack.prepareAgain() }
         .onChange(of: changes.focusRequests) { files.takeKeyboard() }
         // The message takes the keyboard, so it has to be in view.
         .onChange(of: model.composer.focusRequests) { files.stack.scroll(to: 0) }
@@ -284,15 +286,44 @@ private struct FilesBar: View {
     /// How wide the row is when the count says how many lines changed, which
     /// goes before how many files are staged (decision 197).
     private static let roomForLines: CGFloat = 440
+    /// How wide the row is when it has all its buttons beside the conflicts, and
+    /// when it says how many are left in words, on its own and beside the message.
+    private static let roomForButtonsAndConflicts: CGFloat = 540
+    private static let roomForConflictsWords: CGFloat = 440
+    private static let roomForConflictsWordsAndMessage: CGFloat = 700
+    /// How wide the row is when it has the number of conflicts and Side by Side beside
+    /// the message, and when it says how many files are staged there. Commit says how
+    /// many conflicts are left too.
+    private static let roomForConflictsAndMessage: CGFloat = 560
+    private static let roomForStagedAndConflicts: CGFloat = 440
 
     private var files: StackedFiles { model.stackedFiles }
     private var find: SelectedFile { model.selectedFile }
     /// Whether the message has scrolled away, so that the row has it.
     private var holdsMessage: Bool { files.isBarHeld && model.showsMessageBox }
+    /// Whether the menu has the buttons that there's no room for: the message takes
+    /// it, or the conflicts do.
+    private var hidesButtons: Bool {
+        !find.isFindShown && (holdsMessage || files.hasConflicts && width < Self.roomForButtonsAndConflicts)
+    }
+
+    /// Whether the message leaves the conflicts only their arrows.
+    private var isTight: Bool {
+        !find.isFindShown && holdsMessage && files.hasConflicts && width < Self.roomForConflictsAndMessage
+    }
 
     var body: some View {
         HStack(spacing: 2) {
-            if let check = files.checkOfAll {
+            if files.hasConflicts {
+                if !find.isFindShown {
+                    ConflictsLeft(
+                        files: files, count: model.selectedChanges.conflictsLeft,
+                        isShort: width < (holdsMessage ? Self.roomForConflictsWordsAndMessage : Self.roomForConflictsWords),
+                        // Commit counts them, except in a jj workspace.
+                        hasCount: !isTight || model.isJJWorkspace
+                    )
+                }
+            } else if let check = files.checkOfAll {
                 let title = files.isEverythingStaged ? "Unstage All" : "Stage All"
                 FileCheckBox(check: check, title: title, label: title, shortcut: nil) { files.toggleAll() }
                     .padding(.trailing, 2)
@@ -300,7 +331,10 @@ private struct FilesBar: View {
             if find.isFindShown {
                 findField
             } else {
-                FilesButton(files: files, list: model.fileList, showsLines: width >= Self.roomForLines)
+                FilesButton(
+                    files: files, list: model.fileList, showsLines: width >= Self.roomForLines && !files.hasConflicts,
+                    showsStaged: !isTight || width >= Self.roomForStagedAndConflicts
+                )
                     .layoutPriority(1)
                 if holdsMessage {
                     Rectangle()
@@ -322,7 +356,7 @@ private struct FilesBar: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.icon(size: Self.buttonSize))
-        .padding(.leading, files.checkOfAll == nil ? 6 : 12)
+        .padding(.leading, files.checkOfAll == nil && !files.hasConflicts ? 6 : 12)
         .padding(.trailing, 7)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
@@ -359,12 +393,13 @@ private struct FilesBar: View {
     // MARK: The buttons
 
     @ViewBuilder private var buttons: some View {
-        Button("Side by Side", icon: .sideBySide) { isSideBySide.toggle() }
-            .buttonStyle(IconButtonStyle(size: Self.buttonSize, isOn: isSideBySide))
-            .help(isSideBySide ? "Show Old and New in One Column" : "Show Old and New Side by Side")
-            .accessibilityAddTraits(isSideBySide ? .isSelected : [])
-        // The message takes the room of the rest, which the menu has then.
-        if !holdsMessage || find.isFindShown { otherButtons }
+        if !isTight {
+            Button("Side by Side", icon: .sideBySide) { isSideBySide.toggle() }
+                .buttonStyle(IconButtonStyle(size: Self.buttonSize, isOn: isSideBySide))
+                .help(isSideBySide ? "Show Old and New in One Column" : "Show Old and New Side by Side")
+                .accessibilityAddTraits(isSideBySide ? .isSelected : [])
+        }
+        if !hidesButtons { otherButtons }
         HoverIcon(size: Self.buttonSize) { Icon.ellipsis.image }
             .overlay { RefMenuArea(entries: [], opensOnClick: true, opener: moreOpener, entriesOnOpen: { entries }) }
             .help("More")
@@ -392,7 +427,10 @@ private struct FilesBar: View {
     /// What can be done with every file at once.
     private var entries: [RefMenu.Entry] {
         var views: [RefMenu.Entry] = [.option("Show whole files", isChecked: layout == .inline) { layout = layout == .inline ? .hunks : .inline }]
-        if holdsMessage, !find.isFindShown {
+        if isTight {
+            views.append(.option("Show old and new side by side", isChecked: isSideBySide) { isSideBySide.toggle() })
+        }
+        if hidesButtons {
             let folds = folds
             views += [
                 .command(folds ? "Fold every file" : "Open every file") { files.setAllOpen(!folds) },
@@ -421,6 +459,56 @@ private struct FilesBar: View {
     }
 }
 
+/// How many conflicts are left, with the arrows that go from one to the next, in
+/// place of the check for every file: with conflicts, what's staged is what's been
+/// resolved (decision 203).
+private struct ConflictsLeft: View {
+    let files: StackedFiles
+    let count: Int
+    /// Whether it's only the number, or the check once none are left, for want of
+    /// room.
+    let isShort: Bool
+    /// Whether it says how many there are at all, beside the arrows.
+    let hasCount: Bool
+
+    var body: some View {
+        if hasCount {
+            HStack(spacing: 6) {
+                (count == 0 ? Icon.check : Icon.warning).image
+                    .font(.system(size: 12, weight: count == 0 ? .bold : .regular))
+                    .foregroundStyle(count == 0 ? Palette.green : Palette.red)
+                if !isShort || count > 0 {
+                    Text(isShort ? count.formatted() : words)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(count == 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.red))
+                }
+            }
+            .fixedSize()
+            .help(isShort ? words : "")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words)
+        }
+        Button("Previous Conflict", icon: .chevronUp) { files.clickArrow(by: -1) }
+            .help("Previous Conflict (↑)")
+            .padding(.leading, hasCount ? 4 : -6)
+        Button("Next Conflict", icon: .chevronDown) { files.clickArrow(by: 1) }
+            .help("Next Conflict (↓)")
+        Rectangle()
+            .fill(Palette.separator)
+            .frame(width: 1, height: 16)
+            .padding(.horizontal, 4)
+            .accessibilityHidden(true)
+    }
+
+    private var words: String {
+        switch count {
+        case 0: "No conflicts left"
+        case 1: "1 conflict left"
+        default: "\(count.formatted()) conflicts left"
+        }
+    }
+}
+
 /// How many files there are, which opens the list of them. It's a view of its
 /// own so that the rest of the row changing, such as the message arriving in it,
 /// doesn't build the list again while it's open or as it opens. After the lines
@@ -431,6 +519,8 @@ private struct FilesButton: View {
     let list: FileListModel
     /// Whether it says how many lines changed, which a narrow row leaves out.
     var showsLines = true
+    /// Whether it says how many are staged.
+    var showsStaged = true
 
     /// The list shows for as long as its filter does, which Filter Files in the
     /// menu bar shows too.
@@ -444,7 +534,7 @@ private struct FilesButton: View {
         Button {
             isShown.wrappedValue.toggle()
         } label: {
-            FilesButtonLabel(count: count, staged: staged, showsLines: showsLines, isOpen: list.isFilterShown)
+            FilesButtonLabel(count: count, staged: staged, showsLines: showsLines, showsStaged: showsStaged, isOpen: list.isFilterShown)
         }
         .buttonStyle(.plain)
         .opensOnPress(isShown)
@@ -479,6 +569,7 @@ private struct FilesButtonLabel: View {
     /// How many are staged, if any are.
     let staged: String?
     let showsLines: Bool
+    let showsStaged: Bool
     let isOpen: Bool
     @State private var isHovering = false
 
@@ -486,7 +577,7 @@ private struct FilesButtonLabel: View {
         HStack(spacing: 6) {
             Text(count.filesWords)
             if count.hasLines, showsLines || staged == nil { LineCounts(added: count.added, removed: count.removed) }
-            if let staged {
+            if let staged, showsStaged {
                 // With the room around it that history's row has.
                 WordsLine()
                     .padding(.leading, 1)

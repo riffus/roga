@@ -987,7 +987,7 @@ struct BranchModelTests {
         try dialogContent(model).buttons[1].action()
         #expect(model.dialog == nil)
         await look(model)
-        #expect(model.branch.unfinished?.title == "1 conflict")
+        #expect(model.branch.unfinished?.title == "1 file conflicts")
         #expect(try await git("stash", "list", "--format=%s", in: clones.work) == "On main: Roga: before pulling main")
     }
 
@@ -1077,7 +1077,7 @@ struct BranchModelTests {
         #expect(model.branch.unfinished == UnfinishedWork(work: .merge, conflicts: 1))
         #expect(model.branch.conflict == nil)
         var row = model.rowContent(0)
-        #expect(row.subject == "Merging · 1 conflict")
+        #expect(row.subject == "Merging · 1 file conflicts")
         #expect(row.body == "· 1 changed file")
         #expect(row.isWarning)
 
@@ -1113,7 +1113,7 @@ struct BranchModelTests {
         await look(model)
         let unfinished = try #require(model.branch.unfinished)
         #expect(unfinished.work == .rebase(branch: "refs/heads/main"))
-        #expect(unfinished.title == "Rebasing main · 1 conflict")
+        #expect(unfinished.title == "Rebasing main · 1 file conflicts")
         // A rebase stops with `HEAD` detached, so there's no branch to have counts.
         #expect(model.branch.status == nil)
 
@@ -1137,7 +1137,7 @@ struct BranchModelTests {
         await look(model)
 
         #expect(model.branch.unfinished == UnfinishedWork(work: nil, conflicts: 1))
-        #expect(model.branch.unfinished?.title == "1 conflict")
+        #expect(model.branch.unfinished?.title == "1 file conflicts")
         model.branch.askToAbort()
         #expect(model.branch.pendingAbort == nil)
     }

@@ -242,35 +242,129 @@ extension DiscardTests {
         #expect(!work.selectedFile.hasMatches)
     }
 
-    @Test func conflictsComeFirstAndHaveNoCheck() async throws {
+    /// A worktree that's stopped merging a change to the same lines of `src/c.txt`,
+    /// with `b.txt` changed too.
+    private func merging(ours: String = "ours\n", theirs: String = "theirs\n", from base: String? = nil) async throws -> Worktree {
         let work = try await worktree()
-        let files = work.model.stackedFiles
+        if let base {
+            try work.write(base, to: "src/c.txt")
+            try await work.git("commit", "--quiet", "--all", "--message=Base")
+        }
         try await work.git("switch", "--quiet", "--create", "other")
-        try work.write("theirs\n", to: "src/c.txt")
+        try work.write(theirs, to: "src/c.txt")
         try await work.git("commit", "--quiet", "--all", "--message=Theirs")
         try await work.git("switch", "--quiet", "main")
-        try work.write("ours\n", to: "src/c.txt")
+        try work.write(ours, to: "src/c.txt")
         try await work.git("commit", "--quiet", "--all", "--message=Ours")
         try? await work.git("merge", "other")
         try work.write("changed\n", to: "b.txt")
         await work.open()
         await showStack(of: work)
+        return work
+    }
+
+    /// Waits for what was asked for on a card to be written, staged and shown.
+    private func resolved(_ work: Worktree) async {
+        await work.model.selectedChanges.resolving?.value
+        await followed(work)
+        await work.model.stackedFiles.reader(StackedFiles.Key(path: "src/c.txt"))?.loading?.value
+    }
+
+    @Test func conflictsComeFirstAndAreCheckedByResolvingThem() async throws {
+        let work = try await merging()
+        let files = work.model.stackedFiles, changes = work.model.selectedChanges
         #expect(files.rows.map(\.file.path) == ["src/c.txt", "b.txt"])
         #expect(files.rows.map(\.check) == [.unavailable, .off])
+        #expect(files.hasConflicts)
         let key = StackedFiles.Key(path: "src/c.txt")
         let reader = try #require(files.reader(key))
         await reader.loading?.value
         #expect(reader.shown?.conflicts?.left == 1)
         #expect(files.shortText(for: key) != nil)
-        #expect(files.checkOfAll == .off)
-        #expect(!files.isEverythingStaged)
+        // There's nothing to check until its conflict has an answer.
+        files.toggleCheck(key)
+        #expect(changes.loaded?.conflicted.count == 1)
 
-        files.toggleCheck(StackedFiles.Key(path: "b.txt"))
-        await followed(work)
-        // The conflict keeps it from saying that everything is staged, though
-        // there's nothing more to stage.
-        #expect(files.checkOfAll == .partly)
-        #expect(files.isEverythingStaged)
+        changes.resolve(.toggle(0, .theirs), in: reader)
+        await resolved(work)
+        // It stays where it was, open, with its card.
+        #expect(files.rows.map(\.file.path) == ["src/c.txt", "b.txt"])
+        #expect(files.rows.map(\.check) == [.on, .off])
+        #expect(files.isOpen(try row("src/c.txt", in: work)))
+        #expect(files.reader(key)?.document?.hasConflicts == true)
+        #expect(changes.conflictsLeft == 0)
+
+        // Its check puts the conflict back.
+        files.toggleCheck(key)
+        await resolved(work)
+        #expect(files.rows.map(\.check) == [.unavailable, .off])
+        #expect(changes.conflictsLeft == 1)
+    }
+
+    /// The list isn't as long as it was for a moment while a file is read again,
+    /// which would scroll it back.
+    @Test func puttingConflictsBackDoesNotScroll() async throws {
+        func text(_ word: String) -> String {
+            (1...60).map { $0 % 20 == 10 ? "\(word) \($0)" : "line \($0)" }.joined(separator: "\n") + "\n"
+        }
+        let work = try await merging(ours: text("ours"), theirs: text("theirs"), from: text("base"))
+        let files = work.model.stackedFiles, changes = work.model.selectedChanges
+        let key = StackedFiles.Key(path: "src/c.txt")
+        await files.reader(key)?.loading?.value
+        for conflict in 0..<3 {
+            changes.resolve(.toggle(conflict, .theirs), in: files.reader(key))
+            await resolved(work)
+        }
+        #expect(changes.conflictsLeft == 0)
+
+        let clip = files.stack.scrollView.contentView
+        files.stack.scroll(to: 100_000)
+        let y = clip.bounds.minY
+        try #require(y > 100)
+        var places: [CGFloat] = []
+        let watching = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { _ in
+            MainActor.assumeIsolated { places.append(clip.bounds.minY) }
+        }
+        defer { NotificationCenter.default.removeObserver(watching) }
+        files.toggleCheck(key)
+        await resolved(work)
+        #expect(changes.conflictsLeft == 3)
+        #expect(clip.bounds.minY == y)
+        #expect(places.allSatisfy { $0 == y }, "\(places)")
+    }
+
+    @Test func theArrowsGoToTheConflictsThatAreLeft() async throws {
+        let lines = (1...12).map { "\($0)" }
+        func text(_ word: String) -> String {
+            var lines = lines
+            lines[1] = word
+            lines[10] = word
+            return lines.joined(separator: "\n") + "\n"
+        }
+        let work = try await merging(ours: text("ours"), theirs: text("theirs"), from: lines.joined(separator: "\n") + "\n")
+        let files = work.model.stackedFiles, changes = work.model.selectedChanges
+        let key = StackedFiles.Key(path: "src/c.txt")
+        await files.reader(key)?.loading?.value
+        files.select(key)
+        #expect(changes.currentConflict(in: key.path) == 0)
+        files.goToConflict(by: 1)
+        #expect(changes.currentConflict(in: key.path) == 1)
+        // Around to the first.
+        files.goToConflict(by: 1)
+        #expect(changes.currentConflict(in: key.path) == 0)
+        changes.resolve(.toggle(0, .ours), in: files.reader(key))
+        await resolved(work)
+        #expect(changes.conflictsLeft == 1)
+        // Only the second is left.
+        files.goToConflict(by: 1)
+        #expect(changes.currentConflict(in: key.path) == 1)
+        files.goToConflict(by: 1)
+        #expect(changes.currentConflict(in: key.path) == 1)
+        changes.resolve(.toggle(1, .theirs), in: files.reader(key))
+        await resolved(work)
+        // With none left, they go through all of them.
+        files.goToConflict(by: 1)
+        #expect(changes.currentConflict(in: key.path) == 0)
     }
 
     @Test func aCommitsFilesHaveNoChecks() async throws {

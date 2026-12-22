@@ -27,6 +27,7 @@ struct StackedFileRow: View {
     let row: StackedFiles.Row
     let files: StackedFiles
     @State private var isHovering = false
+    @State private var width = CGFloat.infinity
     @State private var menuOpener = RefMenuOpener()
     /// What a file's menu has anywhere: its history, its blame and where it is.
     @Environment(\.fileMenu) private var fileMenu
@@ -34,6 +35,9 @@ struct StackedFileRow: View {
     /// that's tested on its own has none.
     @Environment(AgentProvider.self) private var agents: AgentProvider?
 
+    /// How wide the row is when it has both how many conflicts are left and the button
+    /// that asks an agent about them.
+    private static let roomForCountAndButton: CGFloat = 440
     /// How far what's staged of a partly staged file is from the edge, which puts
     /// its check under the file's name.
     private static let stagedIndent = 34.0
@@ -42,17 +46,11 @@ struct StackedFileRow: View {
     private var file: DiffFile { row.file }
     private var isUncommitted: Bool { if case .changes = files.subject { true } else { false } }
     private var isOpen: Bool { files.isOpen(row) }
-    private var conflicts: ConflictSummary? { row.group == .conflicted ? files.reader(row.key)?.shown?.conflicts : nil }
-    private var agentWork: SelectedChanges.AgentWork? {
-        isUncommitted && row.group == .conflicted ? changes.agentWork[file.path] : nil
-    }
+    private var conflicts: ConflictSummary? { row.isConflict ? files.reader(row.key)?.shown?.conflicts : nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            line
-                .frame(height: StackedFiles.rowHeight)
-            agentNote
-        }
+        line
+        .frame(height: StackedFiles.rowHeight)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(files.hasKeyboard && files.selectedKey == row.key ? Palette.selectedBand : Palette.band)
         .overlay(alignment: .top) { hairline }
@@ -60,6 +58,7 @@ struct StackedFileRow: View {
             if isOpen || files.rows.last?.key == row.key { hairline }
         }
         .onHover { isHovering = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .contain)
     }
 
@@ -157,7 +156,7 @@ struct StackedFileRow: View {
 
     private var checkTitle: String {
         switch row.check {
-        case .on: "Unstage File"
+        case .on: row.group.map { changes.toggleTitle(file, in: $0) } ?? "Unstage File"
         case .unavailable: row.group == .conflicted ? "Resolve the conflicts to stage this file" : "Stage or update the submodule with the buttons on its row"
         case .off, .partly, nil: "Stage File"
         }
@@ -168,7 +167,7 @@ struct StackedFileRow: View {
     @ViewBuilder private var trailing: some View {
         HStack(spacing: 4) {
             if isHovering, !row.isStagedPart { hoverButtons }
-            if row.group == .conflicted {
+            if row.isConflict {
                 conflictButtons
             } else if file.isSubmodule, let buttons = submoduleButtons {
                 buttons
@@ -211,24 +210,24 @@ struct StackedFileRow: View {
         }
     }
 
-    /// How many conflicts are left, and what's next for them: asking the agent
-    /// while there are some, and then marking the file resolved.
+    /// How many conflicts are left, and asking an agent about all of them at once
+    /// while there are some it hasn't said anything about.
     @ViewBuilder private var conflictButtons: some View {
-        if let conflicts, conflicts.total > 0 {
-            let count = isUncommitted ? conflicts.left : conflicts.total
-            Text(count == 0 ? "No conflicts left" : count == 1 ? "1 conflict" : "\(count) conflicts")
+        // The file's name needs the room more, and its cards show how many there are.
+        if let count = conflictCount, count > 0, agent == nil || width >= Self.roomForCountAndButton {
+            Text(count == 1 ? "1 conflict" : "\(count.formatted()) conflicts")
                 .font(.system(size: 12))
-                .foregroundStyle(count == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.red))
+                .foregroundStyle(Palette.red)
                 .fixedSize()
                 .padding(.horizontal, 4)
         }
-        if let agent, let worktree = row.source.worktree, let left = conflicts?.left {
+        if let agent, let worktree = row.source.worktree {
             AgentSplitButton(
                 title: DiffPanel.resolveTitle(agent.named),
                 agent: agent.named,
                 look: .header,
                 choice: AgentChoice(job: .resolve, worktree: worktree),
-                help: DiffPanel.agentHelp(agent, worktree: worktree, left: left, squashingInto: files.isJJWorkspace ? changes.jjFixTarget() : nil)
+                help: DiffPanel.agentHelp(agent, worktree: worktree, left: changes.conflictsToAskAbout(in: file.path).count)
             ) {
                 changes.askAgent(agent, in: files.reader(row.key))
             }
@@ -237,19 +236,17 @@ struct StackedFileRow: View {
             // click that follows, and fold the file.
             .onTapGesture {}
         }
-        if isUncommitted, !files.isJJWorkspace, conflicts?.left == 0 {
-            Button("Mark Resolved") { changes.toggle(file, in: .conflicted) }
-                .buttonStyle(.diffHeader(isNext: true))
-                .fixedSize()
-                .help("Mark Resolved (\(RepositoryCommands.stageShortcut.symbols))")
-        }
+    }
+
+    /// How many conflicts are left, or for a recorded change's file, how many it has.
+    private var conflictCount: Int? {
+        isUncommitted ? changes.conflicts.progress(of: file.path)?.left ?? conflicts?.left : conflicts?.total
     }
 
     /// The agent that can be asked about the file's conflicts, while there are some
-    /// and none is at work on them.
+    /// that it hasn't said anything about.
     private var agent: GenerationSetup? {
-        guard isUncommitted, row.group == .conflicted, changes.canAskAgentAboutConflicts, let conflicts, conflicts.left > 0,
-              agentWork?.isWorking != true else { return nil }
+        guard isUncommitted, row.isConflict, conflicts != nil, !changes.conflictsToAskAbout(in: file.path).isEmpty else { return nil }
         return agents?.generation()
     }
 
@@ -280,7 +277,7 @@ struct StackedFileRow: View {
     private var entries: [RefMenu.Entry] {
         files.select(row.key)
         var groups: [[RefMenu.Entry]] = []
-        if isUncommitted, row.group == .conflicted { groups.append(conflictEntries) }
+        if isUncommitted, row.isConflict { groups.append(conflictEntries) }
         if files.canShowWholeFile(row) {
             groups.append([.option("Show whole file", isChecked: files.showsWholeFile(row.key)) { [files, key = row.key] in files.toggleWholeFile(key) }])
         }
@@ -314,10 +311,7 @@ struct StackedFileRow: View {
                     .command(RefMenu.Title("\(sides.theirs.keepTitle) version")) { [changes, file] in changes.keep(.theirs, of: file) },
                 ]
             }
-            entries += [
-                .command("Restore conflicts") { [changes, file] in changes.putConflictsBack(in: file) },
-                .command("Mark resolved", shortcut: RefMenu.Shortcut(RepositoryCommands.stageShortcut)) { [changes, file] in changes.toggle(file, in: .conflicted) },
-            ]
+            entries.append(.command("Put the conflicts back") { [changes, file] in changes.putConflictsBack(in: file) })
         }
         if let worktree = row.source.worktree {
             let url = URL(filePath: worktree).appending(path: file.path)
@@ -325,26 +319,6 @@ struct StackedFileRow: View {
             entries.append(.command(RefMenu.Title("Open in \(ConflictFileMenu.appName(opening: url) ?? "default app")")) { NSWorkspace.shared.open(url) })
         }
         return entries
-    }
-
-    // MARK: What an agent is doing about it
-
-    /// What the agent asked about the file's conflicts is doing, or what came of
-    /// it, which is part of the row, so that it's in view while its conflicts are.
-    @ViewBuilder private var agentNote: some View {
-        if let work = agentWork {
-            AgentNote(
-                work: work,
-                squashesInto: files.isJJWorkspace ? changes.jjFixTarget() : nil,
-                stop: { changes.stopAgent(for: file.path) },
-                putBack: { changes.putConflictsBack(in: file) },
-                close: { changes.forgetAgentWork(for: file.path) },
-                tryAgain: agents?.generation(with: work.agent.id).map { setup in { changes.askAgent(setup, in: files.reader(row.key)) } }
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { files.setExtraHeight($0, of: row.key) }
-            .onDisappear { files.setExtraHeight(0, of: row.key) }
-        }
     }
 }
 

@@ -375,7 +375,7 @@ final class CommitComposer {
         guard !branch.isBusy, !generator.isWriting, !isReadingAmendedMessage else {
             return Action(title: buttonTitle, isEnabled: false)
         }
-        let conflicts = changes.loaded?.conflicted.count ?? 0
+        let conflicts = changes.conflictsLeft
         if conflicts > 0 {
             return Action(title: conflicts == 1 ? "1 Conflict Left" : "\(conflicts.formatted()) Conflicts Left", isEnabled: false)
         }

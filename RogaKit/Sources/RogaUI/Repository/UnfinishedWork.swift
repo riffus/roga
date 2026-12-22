@@ -64,7 +64,7 @@ struct UnfinishedWork: Equatable {
         }
     }
 
-    /// What the title row says, as in `Merging · 2 conflicts`.
+    /// What the title row says, as in `Merging · 2 files conflict`.
     var title: String {
         [verb, state].compactMap(\.self).joined(separator: " · ")
     }
@@ -85,10 +85,10 @@ struct UnfinishedWork: Equatable {
             return conflictedChanges == 1 ? "1 change conflicts" : "\(conflictedChanges.formatted()) changes conflict"
         }
         return switch (conflicts, work) {
-        case (1, _): "1 conflict"
+        case (1, _): "1 file conflicts"
         case (0, .merge), (0, .revert), (0, .cherryPick): "ready to commit"
         case (0, _): "ready to continue"
-        default: "\(conflicts.formatted()) conflicts"
+        default: "\(conflicts.formatted()) files conflict"
         }
     }
 }

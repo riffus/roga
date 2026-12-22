@@ -1303,17 +1303,43 @@ public actor RepositorySession {
         try ConflictCommands.write(bytes, replacing: expected, at: path, in: worktree)
     }
 
-    /// Takes one side's whole version of a conflicted file and marks it resolved.
+    /// What both sides of each of a file's conflicts started from, by the
+    /// conflict's index, for marking the words each side changed. The file on disk
+    /// stays as it is.
+    @concurrent
+    public nonisolated func conflictBases(of file: ConflictedFile, at path: String, in worktree: String) async throws -> [Int: [UInt8]] {
+        try await ConflictCommands.bases(of: file, at: path, in: worktree, git: git)
+    }
+
+    /// The two versions of a conflicted file that has no conflict markers, or nil
+    /// when what's on disk is already what someone made of it.
+    @concurrent
+    public nonisolated func conflictVersions(of path: String, in worktree: String) async throws -> ConflictVersions? {
+        try await ConflictCommands.versions(of: path, in: worktree, git: git)
+    }
+
+    /// Takes a file that was staged after its conflicts were resolved back out of
+    /// the index, so that it's conflicted again, and leaves what's on disk alone.
     ///
-    /// - Throws: `GitError` when git refuses, such as for a side that deleted the file.
+    /// - Throws: `GitError` when git no longer knows what the conflicts were.
+    @concurrent
+    public nonisolated func unresolve(_ path: String, in worktree: String) async throws {
+        try await ConflictCommands.unresolve([path], in: worktree, git: git)
+    }
+
+    /// Takes one side's whole version of a conflicted file and marks it resolved. A
+    /// file that side deleted goes.
+    ///
+    /// - Throws: `GitError` when git refuses.
     @concurrent
     public nonisolated func keep(_ side: ConflictSide, of path: String, in worktree: String) async throws {
         try await ConflictCommands.keep(side, of: [path], in: worktree, git: git)
     }
 
-    /// Writes a file's conflicts back as git first wrote them.
+    /// Writes a file's conflicts back as git first wrote them, even after the file
+    /// was staged.
     ///
-    /// - Throws: `GitError` when git refuses, such as after the file was marked resolved.
+    /// - Throws: `GitError` when git refuses, such as once the merge is committed.
     @concurrent
     public nonisolated func putConflictsBack(in path: String, in worktree: String) async throws {
         try await ConflictCommands.putBack([path], in: worktree, git: git)

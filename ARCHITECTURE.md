@@ -53,7 +53,7 @@ roga/
 │   │   │   ├── DiffFile.swift          a file a diff changes, and the lines added and removed
 │   │   │   ├── FilePatch.swift         what a patch changes in a file, line by line
 │   │   │   ├── OpenedPatch.swift       a patch with some of the lines it leaves out put back, decision 189
-│   │   │   ├── ConflictedFile.swift    a file's conflict markers, and the file with some of them resolved, decision 60
+│   │   │   ├── ConflictedFile.swift    a file's conflict markers, and the file with some of them resolved, decisions 60 and 203
 │   │   │   └── Parsing/                one parser per git output format
 │   │   │       ├── ParseError.swift
 │   │   │       ├── CommitParser.swift      commit objects from cat-file
@@ -105,7 +105,7 @@ roga/
 │   │   │   ├── CommitSwitch.swift      going to a commit, and what that would lose
 │   │   │   ├── CommitRevert.swift      reverting a commit, and what to say before it
 │   │   │   ├── ChangesAside.swift      setting aside changes in the way of a pull or a reset, decision 59
-│   │   │   ├── ConflictCommands.swift  reading a file's conflicts, writing what resolves them, and keeping a side, decision 60
+│   │   │   ├── ConflictCommands.swift  reading a file's conflicts and what both sides started from, writing what resolves them, keeping a side, and making a staged file conflicted again, decisions 60 and 203
 │   │   │   ├── BranchDeletion.swift    what deleting a branch would lose, and which of several branches lead to each commit they would lose, decision 121, and deleting it
 │   │   │   ├── WorktreeDeletion.swift  what deleting a linked worktree would lose
 │   │   │   ├── DiffLoader.swift        the files a commit changed or two commits differ in, and their patches
@@ -150,7 +150,7 @@ roga/
 │   │   │   ├── ClaudeSessionList.swift reading claude agents --json
 │   │   │   ├── CodexConfiguration.swift what Roga reads in Codex's config.toml
 │   │   │   ├── CommitMessage*.swift    the request, the prompt, the command, the reply and cleaning it up
-│   │   │   └── ConflictResolutionAgent.swift asking an agent to resolve a file's conflicts, decision 60
+│   │   │   └── ConflictResolutionAgent.swift asking an agent what to keep of a file's conflicts, decisions 60 and 203
 │   │   ├── IconUI/                     AppKit and SwiftUI, decision 24
 │   │   │   ├── Icon.swift              an icon as an image, and which icon stands for what in Roga
 │   │   │   ├── GeneratedIcons.swift    every icon's name, written by Scripts/generate-icons.swift
@@ -187,8 +187,8 @@ roga/
 │   │   │   ├── DiffTextBuilder.swift   attributed text, laid out ahead of time
 │   │   │   ├── HunkBand.swift          a hunk's band of two rows, and its header over the gutter and the text
 │   │   │   ├── HunkButton.swift        the words on a hunk's band that discard, stage or unstage it, or squash or split it in jj
-│   │   │   ├── ConflictDocument.swift  a conflicted file's rows: each conflict's band, its sides named, and what was kept
-│   │   │   ├── ConflictBar.swift       what a conflict's band says and its buttons, and the box for writing what resolves it
+│   │   │   ├── ConflictDocument.swift  a conflicted file's rows: each conflict's versions, and what's kept of them, decision 203
+│   │   │   ├── ConflictCardView.swift  a conflict's card over its rows: the checks, what it says and its buttons, and the box for writing your own
 │   │   │   └── ChangedWords.swift      which words of changed lines differ
 │   │   ├── RogaUI/                     SwiftUI
 │   │   │   ├── About/                  the About window, its dusk, and the house's moves there (decision 130)
@@ -245,7 +245,7 @@ roga/
 | `MenuUI` | The menu for right-clicking a ref or a sidebar row, which the commit list, the refs card and the sidebar share, and the menu of worktrees on the repository's name | `IconUI` | AppKit |
 | `TooltipUI` | Roga's tooltips, which views ask for in place of the system's, and the window they show in | nothing | AppKit, SwiftUI |
 | `HistoryUI` | The commit list: the table, drawing rows and graph lanes, keyboard handling and accessibility | `GitCore`, `CommitGraph`, `IconUI`, `MenuUI`, `ThemeUI` | AppKit |
-| `DiffUI` | The diff view: the TextKit 1 text view, line numbers, line backgrounds, and building attributed text, and a blame's gutter beside the same text view | `GitCore`, `ThemeUI` | AppKit |
+| `DiffUI` | The diff view: the TextKit 1 text view, line numbers, line backgrounds, and building attributed text, and a blame's gutter beside the same text view | `GitCore`, `IconUI`, `ThemeUI` | AppKit |
 | `RogaUI` | Windows, the sidebar, the refs card, details, settings, menus and onboarding, and the main-actor models that connect sessions to views | all of the above | SwiftUI, AppKit, AVFoundation |
 | App target | The entry point, Sparkle, the Info.plist and assets | `RogaUI`, Sparkle | SwiftUI |
 | `RogaHelper` target | The `roga` helper, built into `Contents/Helpers` | `AgentHooks`, `Askpass` | Foundation |
@@ -381,6 +381,8 @@ On a Release build, a commit that changes one file showed its files about 30 ms 
 
 **Staging and committing.** `IndexCommands` runs the only commands that write the index on purpose, and only because someone asked ([decision 30](docs/decisions/0030-stage-and-commit-beside-history.md)). `git add --all` and `git reset` read their paths from standard input with `--pathspec-from-file`, with `GIT_LITERAL_PATHSPECS`, and a commit is `git commit -F -`, so the user's hooks and signing run. Each tries again for about 4 seconds while another git holds the index lock. `SelectedChanges` moves a file between its lists straight away and queues the change behind that, sending changes of one kind in a row to one git. Lists read in the meantime are dropped, and a new one follows the last change. `CommitComposer` keeps the message, which `CommitDrafts` saves for each worktree in Roga's settings, and runs commits through `BranchModel.run`, so that nothing else runs alongside them. What a commit needs to be undone is the commit `HEAD` was on before it, and `git reset --soft` goes back to that only if `HEAD` hasn't moved since.
 
+**Resolving conflicts.** `ConflictedFile` splits a conflicted file into its conflicts and what's between them, and puts it back together with an answer in place of each one that has it ([decision 203](docs/decisions/0203-check-what-to-keep-of-each-conflict.md)). What both sides started from comes from `git merge-file -p --diff3 --object-id` on the three versions in the index, which writes nothing, and it's what the words each side changed are marked against. `ConflictResolution` holds the answers of every file by its path, for as long as `HEAD` is the same commit. Each answer writes the file through `RepositorySession.write(_:replacing:at:in:)`, which refuses when the file isn't what Roga last read, and the last one queues a `git add` behind the staging of other files. When a file loses an answer, `git update-index --unresolve` puts its three versions back in the index from what git kept of them, and the file on disk stays as it is. A file that ends up as it is in `HEAD` isn't in git's list any more, so `SelectedChanges` adds it back to its own until the merge is done, and its cards with it. A conflict with no markers, as when one side deleted the file, has the two versions from the index, and `git checkout --ours` or `--theirs`, or `git rm`, puts the one that's kept in place. An agent gets the conflicts and what's around them on its input, and its answers become versions that nobody has checked, so nothing it says is written until someone does. In a jj workspace answers are only written to the file, since nothing there may write git's index.
+
 **Discarding.** `DiscardCommands` throws away uncommitted changes and keeps what's needed to bring them back, as a `DiscardedChanges` that `SelectedChanges` holds in memory ([decision 39](docs/decisions/0039-discard-with-undo-and-ask-only-for-many.md)). git has no undo for this, so a file's patch comes from `git diff-files --binary` just before `git restore --worktree`, a hunk's patch is the one that's about to be applied in reverse, and everything is a commit from `git stash create` before `git reset --hard`. `WorktreeChanges.Group.discarding(_:)` says how each file goes, and it's the one place that knows what Roga leaves alone. Untracked files go through `FileTrash`, which tests replace with a folder of their own, so that running them doesn't fill anyone's Trash. These go through the same queue as staging, so that a discard can't overtake a press of Space. `FilePatch.hunk(at:)` cuts a hunk out of the patch on screen, and gives it a header with its current line number on both sides, because in reverse git starts looking at the old side's number, and could otherwise take out another hunk that made the same change. The diff's text view shows the hunk's button from a height alone, since every line is one row of the same height, so it takes no layout however long the patch is.
 
 **Stashing.** `Stashes` stashes everything with `git stash push --include-untracked`, and puts back, deletes and branches from a stash that someone chose ([decision 81](docs/decisions/0081-stash-in-one-click-and-put-stashes-back-from-their-menu.md)). It finds a stash by its commit in `git stash list` each time, since an agent can stash or drop one meanwhile. Putting one back asks for `--index` only when nothing is staged, because git 2.52 refuses it otherwise and unstages the index on the way out. When git stops on a conflict, the files that came back cleanly are unstaged unless they were staged before or in the stash, as `ChangesAside` does for decision 59. It writes the index as a tree with `git write-tree` first, and undoing the conflict checks the stash's files out of that tree and removes the untracked ones it brought, which leaves every other file alone. `RepositoryModel` runs these through `BranchModel.run`, which puts the words and Undo in the branch's row.
@@ -449,7 +451,7 @@ As with commits, what's showing stays until the next file's patch is ready, and 
 
 **Every file in one scroll.** In a window with room for it, the pane beside history shows every file's diff at once ([decision 189](docs/decisions/0189-show-every-changed-file-in-one-scroll-under-the-message.md)). `StackedFiles` is its model: one row for each file, with a second one for what's staged of a partly staged file, what's folded, and what each check says. It puts the lists of `SelectedChanges` and the files of `SelectedCommit` in one, and stages and discards through them, so the panels of a narrow window and the pane can't disagree.
 
-`PatchesLoader` reads all the patches with one `git diff-tree -p`, `diff-index --cached -p` or `diff-files -p`, and hands them over in batches as they arrive. A git for each file would take minutes for a release of Linux, and this takes about 3 seconds. Three kinds of file are still read on their own as they come into view: untracked ones, which git compares one at a time, ones whose names git writes in quotes, and whatever comes after the first 64 MB. Conflicted files are read through a `SelectedFile` each, as the diff panel reads its one.
+`PatchesLoader` reads all the patches with one `git diff-tree -p`, `diff-index --cached -p` or `diff-files -p`, and hands them over in batches as they arrive. A git for each file would take minutes for a release of Linux, and this takes about 3 seconds. Three kinds of file are still read on their own as they come into view: untracked ones, which git compares one at a time, ones whose names git writes in quotes, and whatever comes after the first 64 MB. Conflicted files are read through a `SelectedFile` each, as the diff panel reads its one, and so are the ones that were staged because every conflict in them has an answer.
 
 `DiffStackController` places the files. Every row of a diff has the same height and nothing wraps, so a file's height comes from its patch, and nothing has to be laid out to know where the thousandth file goes. Only the files in view have views, which are used again as files go by. A file's diff is the diff panel's own `DiffTextController`, as tall as the part of the file in view. As the stack scrolls, it moves that view and scrolls the text in it by the same amount, so a file of 40,000 lines costs what it does alone. The texts are built away from the main thread, two windows' heights ahead each way, and let go after that. A patch of up to 200 lines is built on the spot, so that it doesn't come in blank. The scroll view turns off responsive scrolling, because AppKit would otherwise draw the text's new place a moment before the views under it move.
 

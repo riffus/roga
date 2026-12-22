@@ -92,10 +92,6 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
     /// For a file with conflicts, what its rows are beyond lines of the file
     /// (decision 60), or nil for a patch.
     let conflicts: ConflictLayout?
-    /// The conflicts' bands, in order.
-    let conflictBands: [ConflictBand]
-    /// Which rows each unresolved conflict takes up, from its band to its last side.
-    let unresolvedConflictRows: [Range<Int>]
     /// Which side of the change this has when the two are side by side, or nil
     /// for both in one text.
     public let side: DiffSide?
@@ -144,8 +140,6 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
         self.hunkBands = hunkBands
         hunkHeaders = hunkBands.map(\.row)
         self.conflicts = conflicts
-        conflictBands = conflicts?.bands ?? []
-        unresolvedConflictRows = conflicts?.unresolvedRows ?? []
         layoutManager.document = self
     }
 
@@ -163,6 +157,16 @@ nonisolated public final class DiffDocument: @unchecked Sendable {
 
     /// How many rows the text has.
     public var rowCount: Int { lines.count }
+
+    /// The first row of a conflict's card, by the conflict's index.
+    public func row(ofConflict conflict: Int) -> Int? {
+        conflicts?.cards.first { $0.conflict == conflict }?.rows.lowerBound
+    }
+
+    /// The conflict whose card a row is in.
+    public func conflict(atRow row: Int) -> Int? {
+        conflicts?.cards.first { $0.rows.contains(row) }?.conflict
+    }
 
     /// The band of the hunk that a row belongs to, or nil for a row past the end.
     func hunkBand(atRow row: Int) -> HunkBand? {
@@ -457,11 +461,47 @@ nonisolated public enum DiffTextBuilder {
 
     static func build(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, conflicts: ConflictLayout? = nil, metrics: DiffMetrics) -> DiffDocument {
         let text = RowText(rows.lines, of: patch)
-        // A conflicted file's sides aren't a change from one to the other.
-        let changedWords = conflicts == nil && rows.lines.count <= wholeLayoutLimit
-            ? ChangedWords.ranges(in: Array(text.string.utf16), lines: rows.lines, lineStarts: text.lineStarts)
-            : []
+        let changedWords: [NSRange] = if rows.lines.count > wholeLayoutLimit {
+            []
+        } else if let conflicts {
+            conflicts.cards.flatMap { Self.changedWords(in: $0, lines: rows.lines, lineStarts: text.lineStarts, of: patch) }
+        } else {
+            ChangedWords.ranges(in: Array(text.string.utf16), lines: rows.lines, lineStarts: text.lineStarts)
+        }
         return document(rows, text: text, changedWords: changedWords, layout: layout, conflicts: conflicts, metrics: metrics)
+    }
+
+    /// What each side of a conflict changed in what they both started from. A
+    /// conflicted file's sides aren't a change from one to the other, so each is
+    /// compared on its own, as if it were a hunk that takes out the lines both
+    /// started from and adds the side's.
+    private static func changedWords(in card: ConflictCardLayout, lines: [FilePatch.Line], lineStarts: [Int], of patch: FilePatch) -> [NSRange] {
+        guard let base = card.card.base, !base.isEmpty, !card.card.isResolved else { return [] }
+        var bytes = base
+        if bytes.last != 0x0A { bytes.append(0x0A) }
+        var removed: [FilePatch.Line] = []
+        var start = 0
+        for (index, byte) in bytes.enumerated() where byte == 0x0A {
+            removed.append(FilePatch.Line(kind: .removed, text: start..<index))
+            start = index + 1
+        }
+        return card.versions.filter(\.id.isSide).flatMap { version -> [NSRange] in
+            var hunk = FilePatch(bytes: bytes, lines: removed)
+            let first = card.rows.lowerBound + version.body.lowerBound
+            for line in lines[first..<(card.rows.lowerBound + version.body.upperBound)] {
+                let start = hunk.bytes.count
+                hunk.bytes += patch.bytes[line.text]
+                hunk.lines.append(FilePatch.Line(kind: .added, text: start..<hunk.bytes.count))
+            }
+            let text = RowText(hunk.lines, of: hunk)
+            let ranges = ChangedWords.ranges(in: Array(text.string.utf16), lines: hunk.lines, lineStarts: text.lineStarts)
+            var line = 0
+            return ranges.compactMap { range in
+                while line + 1 < text.lineStarts.count, text.lineStarts[line + 1] <= range.location { line += 1 }
+                guard line >= removed.count else { return nil }
+                return NSRange(location: lineStarts[first + line - removed.count] + range.location - text.lineStarts[line], length: range.length)
+            }
+        }
     }
 
     static func buildSides(_ rows: Rows, of patch: FilePatch, layout: DiffLayout, metrics: DiffMetrics = .current) -> (old: DiffDocument, new: DiffDocument) {

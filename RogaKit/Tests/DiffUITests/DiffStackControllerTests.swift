@@ -72,6 +72,30 @@ struct DiffStackControllerTests {
         return (String(text), y)
     }
 
+    /// A button in the bar scrolls the files, which can bring a card's check under the
+    /// pointer. Clicks that go on in the same place are still the button's.
+    @Test func clicksInTheSamePlaceGoOnBeingTheBars() throws {
+        let (stack, _) = stack([40, 40], bar: 40)
+        let scrollView = try #require(stack.scrollView as? DiffStackScrollView), file = NSView(), inBar = NSView()
+        try #require(stack.bar).addSubview(inBar)
+        let place = NSPoint(x: 300, y: 300)
+        var clicks = 0
+        #expect(scrollView.target(of: file, pointer: place) === file)
+        scrollView.repeatClick(at: place) { clicks += 1 }
+        let target = try #require(scrollView.target(of: file, pointer: NSPoint(x: 302, y: 299)) as? ClickRepeater)
+        target.action?()
+        #expect(clicks == 1)
+        // The bar's own buttons take theirs.
+        #expect(scrollView.target(of: inBar, pointer: place) === inBar)
+        // Moving away ends it, also for coming back.
+        #expect(scrollView.target(of: file, pointer: NSPoint(x: 310, y: 300)) === file)
+        #expect(scrollView.target(of: file, pointer: place) === file)
+        scrollView.repeatClick(at: place) { clicks += 1 }
+        stack.stopRepeatingClicks()
+        #expect(scrollView.target(of: file, pointer: place) === file)
+        #expect(clicks == 1)
+    }
+
     @Test func showsOnlyTheFilesInView() {
         let (stack, files) = stack([10, 10, 500, 10, 10], height: 500)
         #expect(stack.idsInView == [0, 1, 2])

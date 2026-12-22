@@ -424,6 +424,19 @@ private struct ChangesMenuItems: View {
         changes?.isSelected == true ? changes?.selectedFile.group : nil
     }
 
+    /// What staging the selected file, or taking it back out, is called.
+    private var stageFileTitle: String {
+        guard let changes, let group, let file = changes.selectedFile.file else { return "Stage File" }
+        return changes.toggleTitle(file, in: group)
+    }
+
+    /// Whether the selected file can be staged or taken back out, which one with
+    /// conflicts left can't be.
+    private var canStageFile: Bool {
+        guard let changes, let group, let file = changes.selectedFile.file else { return false }
+        return changes.canToggle(file, in: group)
+    }
+
     /// Whether an agent can write the message now, which needs the changes'
     /// row to be showing, something to describe, and nothing else under way.
     private var canGenerate: Bool {
@@ -443,11 +456,11 @@ private struct ChangesMenuItems: View {
         .disabled(repository?.hasWorkingTreeRow != true)
         Divider()
         if !isJJ {
-            Button(group?.stageTitle ?? "Stage File") {
+            Button(stageFileTitle) {
                 changes?.toggleSelectedFile()
             }
             .keyboardShortcut(RepositoryCommands.stageShortcut)
-            .disabled(group == nil)
+            .disabled(!canStageFile)
             Button("Stage All") {
                 changes?.toggleAll(in: group == .untracked ? .untracked : .unstaged)
             }

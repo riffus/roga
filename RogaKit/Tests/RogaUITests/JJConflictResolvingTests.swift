@@ -253,7 +253,7 @@ struct JJConflictResolvingTests {
     }
 
     func settledAgent(_ model: RepositoryModel) async {
-        for _ in 0..<200 where model.selectedChanges.agentWork["f.txt"]?.isWorking == true {
+        for _ in 0..<200 where !model.selectedChanges.agentWork.isEmpty {
             try? await Task.sleep(for: .milliseconds(10))
         }
         await model.selectedChanges.resolving?.value
@@ -264,7 +264,7 @@ struct JJConflictResolvingTests {
         let repository = try await JJRepository.make()
         let model = try await model(in: repository.main)
         let right = try commit("right", in: repository)
-        let reply = "<why>Each side changed line two.</why>\n<conflict n=\"1\">\nLEFT and RIGHT\n</conflict>"
+        let reply = "<conflict n=\"1\">\n<why>Each side changed line two.</why>\n<lines>\nLEFT and RIGHT\n</lines>\n</conflict>"
 
         // The working copy carries the conflict, which isn't where it gets
         // resolved, so nothing goes to an agent there.
@@ -285,9 +285,13 @@ struct JJConflictResolvingTests {
         model.selectedChanges.askAgent(setup())
         #expect(model.selectedChanges.agentAtWork == "Claude Code")
         await settledAgent(model)
-        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == "one\nLEFT and RIGHT\nthree\n")
-        #expect(model.selectedChanges.agentWork["f.txt"]?.phase == .done(explanation: "Each side changed line two.", resolved: 1, duration: .seconds(9)))
+        #expect(model.selectedChanges.conflicts.progress(of: "f.txt")?.cards.first?.suggestion?.reason == "Each side changed line two.")
         #expect(model.jjFix?.agentAtWork == nil)
+        // It's in the file once someone checks it. There's no index to stage it in.
+        model.selectedChanges.resolve(.toggle(0, .suggestion))
+        await model.selectedChanges.resolving?.value
+        #expect(try String(contentsOfFile: repository.main + "/f.txt", encoding: .utf8) == "one\nLEFT and RIGHT\nthree\n")
+        #expect(model.selectedChanges.conflictsLeft == 0)
 
         model.squashFix()
         await settled(model)
@@ -308,7 +312,7 @@ struct JJConflictResolvingTests {
         await settled(model)
         let fix = try #require(model.resolving?.fix)
         try await selectConflictedFile(model)
-        model.selectedChanges.runAgent = agent("<conflict n=\"1\">\nx\n</conflict>", delay: .seconds(30))
+        model.selectedChanges.runAgent = agent("<conflict n=\"1\"><lines>\nx\n</lines></conflict>", delay: .seconds(30))
         model.selectedChanges.askAgent(setup())
         #expect(model.jjFix?.agentAtWork == "Claude Code")
         #expect(model.jjFix?.squashHelp == "Claude Code is still resolving conflicts in the fix. Squash once it's done, or stop it.")
@@ -420,10 +424,5 @@ struct JJConflictWordsTests {
         #expect(JJConflictLine.conflict(start: start, changes: 1, canResolve: true).count == "1 change")
         #expect(JJConflictLine.resolving(start: start).count == nil)
         #expect(JJFix(start: start, carriedBy: 0).squashHelp == "jj squash, then back to where the working copy was")
-    }
-
-    @Test func sayWhatComesAfterAnAgentsAnswer() {
-        #expect(SelectedChanges.AgentWork.nextStep(squashingInto: "ypkrswqy") == "Review the changes, then squash the fix into ypkrswqy.")
-        #expect(SelectedChanges.AgentWork.nextStep(squashingInto: nil) == "Review the changes before marking the file resolved.")
     }
 }

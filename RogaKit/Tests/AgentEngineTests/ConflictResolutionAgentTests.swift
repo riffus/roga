@@ -63,29 +63,38 @@ struct ConflictResolutionAgentTests {
             """)
     }
 
-    @Test func readsTheExplanationAndEachConflict() {
+    @Test func readsTheLinesAndTheReasonForEachConflict() {
         let reply = """
             Here you go.
-            <why>
-            main counts attempts, and origin/main keeps the error. Both stay.
-            </why>
             <conflict n="1">
+            <why>main counts attempts,
+            and origin/main keeps the error.</why>
+            <lines>
                 var attempts = 0
                 var failure: String?
+            </lines>
             </conflict>
             <conflict n="2">
+            <why>origin/main took it out.</why>
+            <lines>
+            </lines>
             </conflict>
             """
-        let (explanation, lines) = ConflictResolutionPrompt.parse(reply, count: 2)
-        #expect(explanation == "main counts attempts, and origin/main keeps the error. Both stay.")
-        #expect(lines == [0: "    var attempts = 0\n    var failure: String?", 1: ""])
+        #expect(ConflictResolutionPrompt.parse(reply, count: 2) == [
+            0: .init(reason: "main counts attempts, and origin/main keeps the error.", lines: "    var attempts = 0\n    var failure: String?"),
+            1: .init(reason: "origin/main took it out.", lines: ""),
+        ])
+    }
+
+    @Test func anAgentCanSayThatItCantTell() {
+        let reply = "<conflict n=\"1\">\n<why>Nothing says whether 4 or 12 is right.</why>\n<unsure/>\n</conflict>\n<conflict n=\"2\">\n<unsure/>\n</conflict>"
+        // One that doesn't say why has nothing to show.
+        #expect(ConflictResolutionPrompt.parse(reply, count: 2) == [0: .init(reason: "Nothing says whether 4 or 12 is right.", lines: nil)])
     }
 
     @Test func leavesOutConflictsItDidntAnswerAndCodeFences() {
-        let reply = "<conflict n=\"2\">\n```swift\nb\n```\n</conflict>"
-        let (explanation, lines) = ConflictResolutionPrompt.parse(reply, count: 2)
-        #expect(explanation.isEmpty)
-        #expect(lines == [1: "b"])
+        let reply = "<conflict n=\"2\">\n<lines>\n```swift\nb\n```\n</lines>\n</conflict>"
+        #expect(ConflictResolutionPrompt.parse(reply, count: 2) == [1: .init(reason: "", lines: "b")])
     }
 
     @Test func runsTheAgentWithNoToolsAndTheFileOnItsInput() async throws {
@@ -94,9 +103,9 @@ struct ConflictResolutionAgentTests {
             request,
             with: claude,
             makeToken: { "feedface" },
-            run: claudeReply("<why>Kept both.</why><conflict n=\"1\">\nx\n</conflict>", inputs)
+            run: claudeReply("<conflict n=\"1\"><why>Kept both.</why><lines>\nx\n</lines></conflict>", inputs)
         )
-        #expect(resolution == AgentResolution(explanation: "Kept both.", lines: [0: "x"], duration: .seconds(12)))
+        #expect(resolution == AgentResolution(answers: [0: .init(reason: "Kept both.", lines: "x")], duration: .seconds(12)))
         let (command, input) = try #require(inputs.inputs.withLock { $0.first })
         #expect(command.arguments.contains("--tools="))
         #expect(command.arguments.contains(ConflictResolutionPrompt.instructions))
@@ -107,7 +116,7 @@ struct ConflictResolutionAgentTests {
     }
 
     @Test func aReplyWithNoConflictsIsAFailure() async throws {
-        await #expect(throws: CommitMessageError.agentFailed("Claude Code", message: "Claude Code replied without resolving any of the conflicts.", output: "Not sure.")) {
+        await #expect(throws: CommitMessageError.agentFailed("Claude Code", message: "Claude Code replied without an answer.", output: "Not sure.")) {
             try await ConflictResolutionWriter.resolve(request, with: claude, run: claudeReply("Not sure."))
         }
     }

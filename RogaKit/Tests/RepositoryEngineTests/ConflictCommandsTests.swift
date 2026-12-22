@@ -107,6 +107,70 @@ struct ConflictCommandsTests {
         #expect(!before.isEmpty)
     }
 
+    @Test func findsWhatBothSidesStartedFromWithoutTouchingTheFile() async throws {
+        let (session, repository) = try await makeRepository()
+        try await stop("merge", "other", in: repository)
+        let before = try read("a.txt", in: repository)
+        let file = try #require(try await session.conflictedFile("a.txt", in: repository))
+        #expect(file.conflicts[0].base == nil)
+        #expect(try await session.conflictBases(of: file, at: "a.txt", in: repository) == [0: Array("two\n".utf8)])
+        #expect(try read("a.txt", in: repository) == before)
+        // Both added a line after the first, where there was none.
+        let added = try #require(try await session.conflictedFile("b.txt", in: repository))
+        #expect(try await session.conflictBases(of: added, at: "b.txt", in: repository) == [0: []])
+    }
+
+    @Test func aStagedFileCanBeConflictedAgain() async throws {
+        let (session, repository) = try await makeRepository()
+        try await stop("merge", "other", in: repository)
+        try write("one\nresolved\nthree\n", to: "a.txt", in: repository)
+        try await session.stage([DiffFile(status: .conflicted, path: "a.txt", oldMode: 0o100644, newMode: 0o100644)], in: repository)
+        #expect(try await session.status(in: repository).conflicted.map(\.path) == ["b.txt"])
+        try await session.unresolve("a.txt", in: repository)
+        #expect(try await session.status(in: repository).conflicted.map(\.path) == ["a.txt", "b.txt"])
+        #expect(try read("a.txt", in: repository) == "one\nresolved\nthree\n")
+
+        // Putting the conflicts back works from a staged file too.
+        try await session.stage([DiffFile(status: .conflicted, path: "a.txt", oldMode: 0o100644, newMode: 0o100644)], in: repository)
+        try await session.putConflictsBack(in: "a.txt", in: repository)
+        #expect(try await session.status(in: repository).conflicted.map(\.path) == ["a.txt", "b.txt"])
+        #expect(try read("a.txt", in: repository).contains("OURS\n=======\nTHEIRS"))
+    }
+
+    @Test func aFileOneSideDeletedHasTwoVersions() async throws {
+        let (session, repository) = try await makeRepository()
+        try await runGit("rm", "--quiet", "a.txt", in: repository)
+        try Data([0, 1, 2]).write(to: URL(filePath: repository + "/-c.bin"))
+        try await runGit("add", "--all", in: repository)
+        try await runGit("commit", "--quiet", "--message=Deleted", in: repository)
+        try await runGit("switch", "--quiet", "other", in: repository)
+        try Data([0, 3, 4]).write(to: URL(filePath: repository + "/-c.bin"))
+        try await runGit("add", "--all", in: repository)
+        try await runGit("commit", "--quiet", "--message=Binary", in: repository)
+        try await runGit("switch", "--quiet", "main", in: repository)
+        try await stop("merge", "other", in: repository)
+
+        let theirs = Array("one\nTHEIRS\nthree\n".utf8)
+        #expect(try await session.conflictVersions(of: "a.txt", in: repository) == ConflictVersions(ours: .deleted, theirs: .text(theirs)))
+        #expect(try await session.conflictVersions(of: "-c.bin", in: repository) == ConflictVersions(ours: .other("Binary file"), theirs: .other("Binary file")))
+
+        try await session.keep(.ours, of: "a.txt", in: repository)
+        #expect(!FileManager.default.fileExists(atPath: repository + "/a.txt"))
+        #expect(try await session.status(in: repository).conflicted.map(\.path) == ["-c.bin", "b.txt"])
+        try await session.putConflictsBack(in: "a.txt", in: repository)
+        #expect(try read("a.txt", in: repository) == "one\nTHEIRS\nthree\n")
+        #expect(try await session.status(in: repository).conflicted.map(\.path) == ["-c.bin", "a.txt", "b.txt"])
+
+        try await session.keep(.theirs, of: "-c.bin", in: repository)
+        try await session.unresolve("-c.bin", in: repository)
+        #expect(try await session.conflictVersions(of: "-c.bin", in: repository) != nil)
+        // One that someone put together themselves has nothing to choose.
+        try Data([0, 9]).write(to: URL(filePath: repository + "/-c.bin"))
+        #expect(try await session.conflictVersions(of: "-c.bin", in: repository) == nil)
+        try write("resolved\n", to: "b.txt", in: repository)
+        #expect(try await session.conflictVersions(of: "b.txt", in: repository) == nil)
+    }
+
     @Test func labelsARevertsSideAsTheParentOfTheCommit() async throws {
         let (session, repository) = try await makeRepository()
         try write("one\nLATER\nthree\n", to: "a.txt", in: repository)

@@ -692,6 +692,12 @@ struct CommitComposerTests {
 
         let conflict = try #require(work.changes.loaded?.conflicted.first)
         try write("both\n", to: "README.md", in: work.path)
+        // It can be staged once it's been read and has nothing left to choose.
+        work.changes.toggle(conflict, in: .conflicted)
+        #expect(work.changes.loaded?.conflicted.count == 1)
+        work.changes.refresh()
+        await settled(work)
+        await work.changes.readingConflicts?.value
         work.changes.toggle(conflict, in: .conflicted)
         await settled(work)
         #expect(work.composer.action == .init(title: "Commit Merge", isEnabled: true))
@@ -734,6 +740,12 @@ struct CommitComposerTests {
 
         let conflict = try #require(work.changes.loaded?.conflicted.first)
         try write("both\n", to: "README.md", in: work.path)
+        // It can be staged once it's been read and has nothing left to choose.
+        work.changes.toggle(conflict, in: .conflicted)
+        #expect(work.changes.loaded?.conflicted.count == 1)
+        work.changes.refresh()
+        await settled(work)
+        await work.changes.readingConflicts?.value
         work.changes.toggle(conflict, in: .conflicted)
         await settled(work)
         #expect(work.composer.action == .init(title: "Continue Rebase", isEnabled: true))

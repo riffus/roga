@@ -1,5 +1,6 @@
 import AppKit
 import GitCore
+import IconUI
 import Testing
 @testable import DiffUI
 
@@ -91,207 +92,280 @@ struct DiffTextControllerTests {
         #expect(text(of: second).string == "\n\nold\nnew\n")
     }
 
-    /// While an agent works on a file's conflicts, each one in view has what its
-    /// owner made around the whole section, from its band to its last side and
-    /// from the line numbers to the far edge (decision 68).
-    @Test func putsAnOutlineAroundEachConflictWhileAnAgentWorks() throws {
+    private func conflicted(_ text: String = "top\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\nend\n")
+        -> (controller: DiffTextController, file: ConflictedFile, sides: ConflictSides) {
         let sides = ConflictSides(
             ours: .init(name: "main", detail: "a", keepTitle: "Keep main's", keptTitle: "Kept main's"),
             theirs: .init(name: "origin/main", detail: "b", keepTitle: "Keep theirs", keptTitle: "Kept theirs")
         )
-        let file = ConflictedFile.parse(Array("top\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\nend\n".utf8))
         let controller = DiffTextController()
-        controller.view.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        controller.view.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
         controller.view.layoutSubtreeIfNeeded()
-        controller.show(DiffTextBuilder.build(file, choices: [:], sides: sides))
-        let textView = text(of: controller)
-        let others = controller.view.subviews.count
-
-        final class Outline: NSView {}
-        controller.makeConflictOutline = { Outline() }
-        let outlines = controller.view.subviews.compactMap { $0 as? Outline }
-        #expect(outlines.count == 1)
-        let outline = try #require(outlines.first)
-        #expect(!outline.isHidden)
-        // It starts at the top of the band, which has no gap above it.
-        // Its band's two rows, then each side's name and line.
-        #expect(outline.frame.height == 6 * DiffMetrics.current.lineHeight)
-        #expect(controller.view.convert(outline.frame, to: textView).minY == textView.textContainerOrigin.y + DiffMetrics.current.lineHeight)
-        #expect(outline.frame.minX == DiffTextController.outlineInset)
-        #expect(outline.frame.maxX == controller.view.bounds.width - DiffTextController.outlineInset)
-        // The text starts after the line numbers, which the outline has to go around.
-        #expect(outline.frame.minX < controller.scrollView.frame.minX)
-
-        controller.makeConflictOutline = nil
-        #expect(controller.view.subviews.count == others)
+        return (controller, ConflictedFile.parse(Array(text.utf8)), sides)
     }
 
-    /// Each side's name is drawn on the row above its lines, from the view's left
-    /// edge over the line numbers rather than where the text starts (decision 140).
-    @Test func namesEachSideFromTheViewsLeftEdge() throws {
-        let (controller, file, sides) = conflicted()
-        controller.show(DiffTextBuilder.build(file, choices: [:], sides: sides))
-        let textView = text(of: controller)
-        let lineHeight = DiffMetrics.current.lineHeight
-        let labels = controller.conflictSideLabels.labels
-        #expect(labels.map(\.label.name) == ["main", "origin/main"])
-        #expect(labels.map(\.label.detail) == ["a", "b"])
-        let first = try #require(labels.first)
-        #expect(first.box.minX == DiffStyle.bandInset)
-        #expect(first.box.minX < controller.scrollView.frame.minX)
-        // The band takes rows 1 and 2, so ours is named on row 3, and theirs on row
-        // 5, after ours' line.
-        let rows = labels.map { controller.conflictSideLabels.convert($0.box, to: textView).minY }
-        #expect(rows == [3, 5].map { textView.textContainerOrigin.y + CGFloat($0) * lineHeight })
-
-        // A file without conflicts names no sides.
-        controller.show(DiffTextBuilder.build(FilePatch(bytes: Array("a\n".utf8), lines: [
-            FilePatch.Line(kind: .context, oldNumber: 1, newNumber: 1, text: 0..<1),
-        ])))
-        #expect(controller.conflictSideLabels.labels.isEmpty)
-    }
-
-    private func conflicted() -> (controller: DiffTextController, file: ConflictedFile, sides: ConflictSides) {
-        let sides = ConflictSides(
-            ours: .init(name: "main", detail: "a", keepTitle: "Keep main's", keptTitle: "Kept main's"),
-            theirs: .init(name: "origin/main", detail: "b", keepTitle: "Keep theirs", keptTitle: "Kept theirs")
-        )
-        let file = ConflictedFile.parse(Array("top\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\nend\n".utf8))
-        let controller = DiffTextController()
-        controller.view.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
-        controller.view.layoutSubtreeIfNeeded()
-        return (controller, file, sides)
-    }
-
-    private func bar(of controller: DiffTextController) throws -> ConflictBar {
-        try #require(controller.view.subviews.compactMap { $0 as? ConflictBar }.first { !$0.isHidden })
-    }
-
-    private func titles(of bar: ConflictBar) -> [String] {
-        bar.subviews.compactMap { $0 as? NSButton }.map(\.title)
-    }
-
-    private func label(of bar: ConflictBar) throws -> String {
-        try #require(bar.subviews.compactMap { $0 as? NSTextField }.first).stringValue
-    }
-
-    /// A band is as tall as the canvas draws it, with room around its buttons,
-    /// and it starts on its row. Its buttons are centered in it, at the edge, and
-    /// its label is at the view's left edge, after the icon, rather than where the
-    /// text starts (decision 140).
-    @Test func aConflictsBandIsTallerThanARow() throws {
-        let (controller, file, sides) = conflicted()
-        controller.resolveConflict = { _ in }
-        controller.show(DiffTextBuilder.build(file, choices: [:], sides: sides))
-        let bar = try bar(of: controller)
-        let textView = text(of: controller)
-        #expect(bar.frame.height == 34)
-        #expect(controller.view.convert(bar.frame, to: textView).minY == textView.textContainerOrigin.y + DiffMetrics.current.lineHeight)
-        #expect(bar.frame.minX == 0)
-        #expect(titles(of: bar) == ["Keep main's", "Keep theirs", "Keep Both", "Edit…"])
-        #expect(try label(of: bar) == "Conflict 1 of 1")
-        let buttons = bar.subviews.compactMap { $0 as? NSButton }
-        #expect(buttons.allSatisfy { $0.frame.height == 22 && $0.frame.minY == (bar.bounds.height - 22) / 2 })
-        #expect(try #require(buttons.last).frame.maxX == bar.bounds.width - 6)
-        let field = try #require(bar.subviews.compactMap { $0 as? NSTextField }.first)
-        #expect(field.frame.minX < controller.scrollView.frame.minX)
-        #expect(field.frame.minX > DiffStyle.bandInset)
-    }
-
-    /// A band's rows are filled with gray under the bar, so that an agent's
-    /// outline shows over the fill rather than under it.
-    @Test func aConflictsBandIsFilledWithGray() throws {
-        let (_, file, sides) = conflicted()
-        let document = DiffTextBuilder.build(file, choices: [:], sides: sides)
-        let band = try #require(document.conflictBands.first)
-        #expect(document.background(ofRow: band.row) == ConflictColors.band)
-        #expect(document.background(ofRow: band.row + 1) == ConflictColors.band)
-    }
-
-    /// An overlay scroller draws over the text's right edge while the text scrolls,
-    /// so a band's buttons stop short of it, and the band still runs under it.
-    @Test func aConflictsButtonsStayClearOfAnOverlayScroller() throws {
-        let (controller, _, sides) = conflicted()
-        let long = "top\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n" + (1...40).map { "line \($0)\n" }.joined()
-        controller.scrollView.scrollerStyle = .overlay
-        controller.resolveConflict = { _ in }
-        controller.show(DiffTextBuilder.build(ConflictedFile.parse(Array(long.utf8)), choices: [:], sides: sides))
-        controller.scrollView.tile()
-        controller.updateConflictBars()
-        let scroller = try #require(controller.scrollView.verticalScroller)
-        #expect(!scroller.isHidden)
-        let edge = controller.view.convert(scroller.frame, from: controller.scrollView).minX
-        let bar = try bar(of: controller)
-        let last = try #require(bar.subviews.compactMap { $0 as? NSButton }.last)
-        #expect(bar.convert(last.frame, to: controller.view).maxX == edge - 6)
-        #expect(bar.frame.maxX > edge)
-    }
-
-    /// An overlay scroller shows or hides as the view's height changes, and the
-    /// buttons move with it, without anything else having to happen first.
-    @Test func aConflictsButtonsFollowTheScrollerAsTheViewChangesHeight() throws {
-        let (controller, _, sides) = conflicted()
-        let long = "top\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n" + (1...40).map { "line \($0)\n" }.joined()
-        controller.scrollView.scrollerStyle = .overlay
-        controller.resolveConflict = { _ in }
-        controller.view.frame.size.height = 2000
-        controller.view.layoutSubtreeIfNeeded()
-        controller.show(DiffTextBuilder.build(ConflictedFile.parse(Array(long.utf8)), choices: [:], sides: sides))
-        let scroller = try #require(controller.scrollView.verticalScroller)
-        func lastButtonsEdge() throws -> CGFloat {
-            let bar = try bar(of: controller)
-            let last = try #require(bar.subviews.compactMap { $0 as? NSButton }.last)
-            return bar.convert(last.frame, to: controller.view).maxX
-        }
-
-        controller.view.frame.size.height = 200
-        controller.view.layoutSubtreeIfNeeded()
-        #expect(!scroller.isHidden)
-        #expect(try lastButtonsEdge() == controller.view.convert(scroller.frame, from: controller.scrollView).minX - 6)
-
-        controller.view.frame.size.height = 2000
-        controller.view.layoutSubtreeIfNeeded()
-        #expect(scroller.isHidden)
-        #expect(try lastButtonsEdge() == controller.view.bounds.maxX - 6)
-    }
-
-    @Test func aResolvedBandSaysWhatItKept() throws {
-        let (controller, file, sides) = conflicted()
-        controller.resolveConflict = { _ in }
-        controller.show(DiffTextBuilder.build(file, choices: [0: .ours], sides: sides))
-        let bar = try bar(of: controller)
-        #expect(try label(of: bar) == "Kept main's  Conflict 1 of 1")
-        #expect(titles(of: bar) == ["Show Sides", "Undo"])
-    }
-
-    /// While an agent works there's nothing to press, and the band still says
-    /// which conflict it is.
-    @Test func aBandKeepsItsLabelWhenItCantBeResolved() throws {
-        let (controller, file, sides) = conflicted()
-        controller.show(DiffTextBuilder.build(file, choices: [:], sides: sides))
-        let bar = try bar(of: controller)
-        #expect(try label(of: bar) == "Conflict 1 of 1")
-        #expect(titles(of: bar).isEmpty)
-    }
-
-    /// What's on a band isn't text, whichever way the pointer got there.
-    @Test func theTextViewLeavesTheCursorAloneOverABand() throws {
-        let (controller, file, sides) = conflicted()
-        controller.resolveConflict = { _ in }
-        controller.show(DiffTextBuilder.build(file, choices: [:], sides: sides))
+    private func window(_ controller: DiffTextController) -> NSWindow {
         let window = NSWindow(contentRect: controller.view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = controller.view
-        let bar = try bar(of: controller)
+        return window
+    }
+
+    private func event(_ type: NSEvent.EventType, at point: NSPoint, in card: NSView) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with: type, location: card.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: card.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+        ))
+    }
+
+    /// A card is over its conflict's rows and as wide as the view, line numbers and
+    /// all, so that it stays put as the text scrolls sideways (decision 203).
+    @Test func aConflictsCardIsOverItsRows() throws {
+        let (controller, file, sides) = conflicted()
+        controller.resolveConflict = { _ in }
+        let document = DiffTextBuilder.build(file, sides: sides)
+        controller.show(document)
+        let card = try #require(controller.conflictCards[0])
         let textView = text(of: controller)
-        func moved(to point: NSPoint) throws -> NSEvent {
-            try #require(NSEvent.mouseEvent(
-                with: .mouseMoved, location: controller.view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
-            ))
+        let lineHeight = DiffMetrics.current.lineHeight
+        #expect(controller.view.convert(card.frame, to: textView).minY == textView.textContainerOrigin.y + lineHeight)
+        #expect(card.frame.height == CGFloat(try #require(document.conflicts?.cards[0].rows.count)) * lineHeight)
+        #expect(card.frame.minX == 0 && card.frame.width == 600)
+        #expect(card.cardFrame.minX < controller.scrollView.frame.minX)
+        #expect(card.footWords == "Keep one, or both")
+        #expect(card.buttonTitles == ["Write Your Own"])
+
+        controller.conflictStatus.agent = .init(title: "Ask Claude", icon: nil, help: "")
+        #expect(card.buttonTitles == ["Write Your Own", "Ask Claude"])
+        // A file without conflicts has no cards.
+        controller.show(try self.document())
+        #expect(controller.conflictCards.isEmpty)
+    }
+
+    /// All of a version is its check's button. Its lines are text, which takes the
+    /// pointer itself so that they can be selected.
+    @Test func aWholeVersionIsAButton() throws {
+        let (controller, file, sides) = conflicted()
+        var requests: [ConflictRequest] = []
+        controller.resolveConflict = { requests.append($0) }
+        controller.show(DiffTextBuilder.build(file, sides: sides))
+        let window = window(controller)
+        defer { window.close() }
+        controller.updateConflictCards()
+        let card = try #require(controller.conflictCards[0])
+        let layout = card.layoutOfCard
+        let lineHeight = DiffMetrics.current.lineHeight
+        let name = NSPoint(x: 200, y: layout.frame(of: 1, lineHeight: lineHeight).nameBottom - 8)
+        let line = NSPoint(x: 200, y: (CGFloat(layout.versions[1].body.lowerBound) + 0.5) * lineHeight)
+        func hit(_ point: NSPoint) -> NSView? { card.hitTest(card.convert(point, to: card.superview)) }
+        #expect(hit(name) === card)
+        #expect(hit(line) == nil)
+        // The line numbers' part of it isn't text.
+        #expect(hit(NSPoint(x: 12, y: line.y)) === card)
+        #expect(hit(NSPoint(x: 2, y: line.y)) == nil)
+
+        card.mouseDown(with: try event(.leftMouseDown, at: name, in: card))
+        card.mouseUp(with: try event(.leftMouseUp, at: name, in: card))
+        #expect(requests == [.makeCurrent(0), .toggle(0, .theirs)])
+        // Letting go somewhere else takes it back.
+        requests = []
+        card.mouseDown(with: try event(.leftMouseDown, at: name, in: card))
+        card.mouseUp(with: try event(.leftMouseUp, at: NSPoint(x: 200, y: 12), in: card))
+        #expect(requests == [.makeCurrent(0)])
+        // The text says when it was clicked without anything being selected.
+        requests = []
+        (text(of: controller) as? DiffTextView)?.clicked?(card.convert(line, to: nil))
+        #expect(requests == [.toggle(0, .theirs)])
+
+        // VoiceOver has a check for each.
+        let checks = try #require(card.accessibilityChildren()).compactMap { $0 as? NSAccessibilityElement }.filter { $0.accessibilityRole() == .checkBox }
+        #expect(checks.map { $0.accessibilityLabel() } == ["Keep main's", "Keep theirs"])
+        requests = []
+        #expect(checks[0].accessibilityPerformPress())
+        #expect(requests == [.toggle(0, .ours)])
+    }
+
+    @Test func theFootSaysWhatsKeptAndWhatTheAgentIsDoing() throws {
+        let (controller, file, sides) = conflicted()
+        controller.resolveConflict = { _ in }
+        controller.conflictStatus.agent = .init(title: "Ask Claude", icon: nil, help: "")
+        func card(_ card: ConflictCard) throws -> ConflictCardView {
+            controller.show(DiffTextBuilder.build(file, cards: [0: card], sides: sides))
+            return try #require(controller.conflictCards[0])
         }
+        #expect(try card(ConflictCard(kept: .ours)).footWords == "Kept main's")
+        #expect(try card(ConflictCard(kept: .both)).footWords == "Kept both, main first")
+        #expect(try card(ConflictCard(kept: .both)).buttonTitles == ["Swap", "Write Your Own", "Ask Claude"])
+
+        var asked = ConflictCard()
+        controller.conflictStatus.working = [0: "Claude Code is reading both sides…"]
+        #expect(try card(asked).footWords == "Claude Code is reading both sides…")
+        #expect(try card(asked).buttonTitles == ["Stop"])
+
+        controller.conflictStatus.working = [:]
+        controller.conflictStatus.notes = [0: .init(words: "Neither side says why.", icon: nil)]
+        #expect(try card(asked).footWords == "Neither side says why.")
+        // It gave its answer, so it isn't asked again.
+        #expect(try card(asked).buttonTitles == ["Write Your Own"])
+
+        controller.conflictStatus.notes = [:]
+        asked.suggestion = .init(lines: [], name: "", reason: "", keepTitle: "", keptTitle: "Kept Claude Code's")
+        #expect(try card(asked).buttonTitles == ["Write Your Own"])
+        asked.kept = .suggestion
+        #expect(try card(asked).footWords == "Kept Claude Code's")
+        asked.own = Array("mine\n".utf8)
+        asked.kept = .own
+        #expect(try card(asked).footWords == "Kept your own")
+        #expect(try card(asked).buttonTitles == ["Edit"])
+
+        asked.isWholeFile = true
+        asked.kept = nil
+        #expect(try card(asked).footWords == "Keep one")
+        #expect(try card(asked).buttonTitles.isEmpty)
+    }
+
+    /// The buttons stay in the card and off what it says, however narrow it is.
+    @Test(arguments: [180.0, 230, 357, 700])
+    func theFootFitsANarrowCard(width: CGFloat) throws {
+        let (controller, file, sides) = conflicted()
+        controller.resolveConflict = { _ in }
+        controller.conflictStatus.agent = .init(title: "Ask Claude", icon: .claude, help: "")
+        controller.view.setFrameSize(NSSize(width: width, height: 400))
+        for kept in [nil, ConflictCard.Kept.both] {
+            controller.show(DiffTextBuilder.build(file, cards: [0: ConflictCard(kept: kept)], sides: sides))
+            let card = try #require(controller.conflictCards[0])
+            card.layoutSubtreeIfNeeded()
+            let frames = card.subviews.filter { $0 is ConflictCardButton }.map(\.frame).sorted { $0.minX < $1.minX }
+            #expect(frames.count == (kept == nil ? 2 : 3))
+            #expect(frames.allSatisfy { card.cardFrame.contains($0) }, "\(frames)")
+            #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.maxX <= $1.minX }, "\(frames)")
+        }
+    }
+
+    /// A card that can't be resolved here, such as one in an older jj change, only
+    /// shows its versions.
+    @Test func aCardThatCantBeResolvedHasNoChecks() throws {
+        let (controller, file, sides) = conflicted()
+        controller.show(DiffTextBuilder.build(file, sides: sides, canResolve: false))
+        let card = try #require(controller.conflictCards[0])
+        #expect(!card.layoutOfCard.hasFoot)
+        #expect(card.buttonTitles.isEmpty)
+        let window = window(controller)
+        defer { window.close() }
+        var requests = 0
+        card.send = { if case .toggle = $0 { requests += 1 } }
+        let name = NSPoint(x: 200, y: 20)
+        card.mouseDown(with: try event(.leftMouseDown, at: name, in: card))
+        card.mouseUp(with: try event(.leftMouseUp, at: name, in: card))
+        #expect(requests == 0)
+    }
+
+    /// While an agent works on a conflict, what its owner made goes around its card
+    /// (decision 68), and not around the others.
+    @Test func putsAnOutlineAroundACardWhileAnAgentWorksOnIt() throws {
+        let (controller, file, sides) = conflicted("<<<<<<< A\n1\n=======\n2\n>>>>>>> B\n<<<<<<< A\n3\n=======\n4\n>>>>>>> B\n")
+        final class Outline: NSView {}
+        controller.resolveConflict = { _ in }
+        controller.makeConflictOutline = { Outline() }
+        controller.show(DiffTextBuilder.build(file, sides: sides))
+        controller.conflictStatus.working = [1: "Working"]
+        func outlines(_ conflict: Int) -> [Outline] { controller.conflictCards[conflict]?.subviews.compactMap { $0 as? Outline } ?? [] }
+        #expect(outlines(0).isEmpty && outlines(1).count == 1)
+        let card = try #require(controller.conflictCards[1])
+        card.layoutSubtreeIfNeeded()
+        #expect(outlines(1).first?.frame == card.cardFrame)
+        controller.conflictStatus.working = [:]
+        #expect(outlines(1).isEmpty)
+    }
+
+    /// What's typed stays as the card is laid out again to make room for it.
+    @Test func writingYourOwnLinesKeepsWhatWasTyped() throws {
+        let (controller, file, sides) = conflicted()
+        var requests: [ConflictRequest] = []
+        controller.resolveConflict = { requests.append($0) }
+        var card = ConflictCard()
+        card.draft = ConflictDraft("ours\ntheirs")
+        card.draftLines = 2
+        controller.show(DiffTextBuilder.build(file, cards: [0: card], sides: sides))
+        let view = try #require(controller.conflictCards[0])
+        let editor = try #require(view.editor)
+        #expect(view.buttonTitles == ["Cancel", "Keep These"])
+        #expect(view.footWords == "Your own lines")
+        #expect(editor.textView.string == "ours\ntheirs")
+
+        editor.textView.insertText("new\n", replacementRange: NSRange(location: 0, length: 0))
+        #expect(card.draft?.text == "new\nours\ntheirs")
+        #expect(requests == [.resizeDraft(0)])
+        card.draftLines = 3
+        controller.show(DiffTextBuilder.build(file, cards: [0: card], sides: sides), keepingPosition: true)
+        #expect(controller.conflictCards[0]?.editor === editor)
+
+        editor.textView.cancelOperation(nil)
+        #expect(requests.last == .cancelDraft(0))
+        // The room for the lines ends with a row to spare.
+        view.layoutSubtreeIfNeeded()
+        #expect(editor.frame.height >= 4 * DiffMetrics.current.lineHeight)
+    }
+
+    /// The lines being written come into view with the buttons under them, and ⌘↩
+    /// keeps them.
+    @Test func whatsBeingWrittenComesIntoView() async throws {
+        let long = (1...60).map { "line \($0)\n" }.joined() + "<<<<<<< A\nours\n=======\ntheirs\n>>>>>>> B\n" + (1...60).map { "line \($0)\n" }.joined()
+        let (controller, file, sides) = conflicted(long)
+        var requests: [ConflictRequest] = []
+        controller.resolveConflict = { requests.append($0) }
+        let window = window(controller)
+        defer { window.close() }
+        let clip = controller.scrollView.contentView
+        var card = ConflictCard()
+        controller.show(DiffTextBuilder.build(file, cards: [0: card], sides: sides))
+        // Only the top of the card is in view.
+        clip.scroll(to: NSPoint(x: 0, y: 62 * DiffMetrics.current.lineHeight - clip.bounds.height))
+        let start = clip.bounds.minY
+        card.draft = ConflictDraft("ours\ntheirs")
+        card.draftLines = 2
+        controller.show(DiffTextBuilder.build(file, cards: [0: card], sides: sides), keepingPosition: true)
+        let view = try #require(controller.conflictCards[0]), editor = try #require(view.editor)
+        for _ in 0..<50 where clip.bounds.minY == start { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(window.firstResponder === editor.textView)
+        #expect(clip.bounds.minY > start)
+        let bottom = clip.convert(NSPoint(x: 0, y: view.cardFrame.maxY), from: view).y
+        #expect(abs(bottom - 1 - clip.bounds.maxY) <= 1)
+
+        let press = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+        #expect(window.performKeyEquivalent(with: press))
+        #expect(requests.last == .keepDraft(0))
+    }
+
+    /// The version that was clicked stays under the pointer when one above it folds.
+    @Test func theClickedVersionStaysWhereItIs() throws {
+        let long = "<<<<<<< A\n" + (1...30).map { "ours \($0)\n" }.joined() + "=======\n" + (1...30).map { "theirs \($0)\n" }.joined() + ">>>>>>> B\n"
+            + (1...60).map { "line \($0)\n" }.joined()
+        let (controller, file, sides) = conflicted(long)
+        controller.resolveConflict = { _ in }
+        controller.show(DiffTextBuilder.build(file, sides: sides))
+        let clip = controller.scrollView.contentView
+        let lineHeight = DiffMetrics.current.lineHeight
+        clip.scroll(to: NSPoint(x: 0, y: 32 * lineHeight))
+        let card = try #require(controller.conflictCards[0])
+        card.send?(.toggle(0, .theirs))
+        controller.show(DiffTextBuilder.build(file, cards: [0: ConflictCard(kept: .theirs)], sides: sides), keepingPosition: true)
+        #expect(clip.bounds.minY == 2 * lineHeight)
+    }
+
+    /// What's on a card isn't text to edit, whichever way the pointer got there.
+    @Test func theTextViewLeavesTheCursorAloneOverACard() throws {
+        let (controller, file, sides) = conflicted()
+        controller.resolveConflict = { _ in }
+        controller.show(DiffTextBuilder.build(file, sides: sides))
+        let window = window(controller)
+        defer { window.close() }
+        let card = try #require(controller.conflictCards[0])
         NSCursor.iBeam.set()
-        textView.mouseMoved(with: try moved(to: NSPoint(x: bar.frame.maxX - 20, y: bar.frame.midY)))
+        text(of: controller).mouseMoved(with: try event(.mouseMoved, at: NSPoint(x: 300, y: 40), in: card))
         #expect(NSCursor.current == .arrow)
     }
 

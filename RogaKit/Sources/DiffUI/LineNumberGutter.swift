@@ -91,10 +91,7 @@ final class LineNumberGutter: NSView {
         var positions: [CGPoint] = []
         var solidBars: [CGRect] = []
         var stripedBars: [CGRect] = []
-        // The bars beside a conflict's sides, by their color (decision 60).
-        var coloredBars: [NSColor: [CGRect]] = [:]
-        // The lines at the bottom of hunks' bands, and above and below conflicts'
-        // bands, which run on from the text's.
+        // The lines at the bottom of hunks' bands, which run on from the text's.
         var bandLines: [CGRect] = []
 
         // This view is flipped, and glyphs would come out upside down. Their
@@ -126,9 +123,7 @@ final class LineNumberGutter: NSView {
             if line.kind == .hunkHeader, let band = document.hunkBand(atRow: index), band.gap == nil, index == band.row + HunkBand.rowCount - 1 {
                 bandLines.append(CGRect(x: 0, y: row.maxY - 1, width: row.width, height: 1))
             }
-            // A conflict's side's numbers stand as high as its lines do.
-            let raise = document.conflicts?.rows[index]?.raisesText == true ? metrics.air : 0
-            let baseline = -(row.minY + metrics.baseline - raise)
+            let baseline = -(row.minY + metrics.baseline)
             // One side of a change has only its own numbers, in one column.
             switch document.side {
             case nil:
@@ -138,15 +133,6 @@ final class LineNumberGutter: NSView {
             case .new: add(line.newNumber, right: oldRight, baseline: baseline)
             }
             let bar = CGRect(x: 0, y: row.minY, width: Self.barWidth, height: row.height)
-            if let conflicts = document.conflicts {
-                let kind = conflicts.rows[index]
-                if let color = kind?.bar { coloredBars[color, default: []].append(bar) }
-                if case .band = kind { bandLines.append(CGRect(x: 0, y: row.minY, width: row.width, height: 1)) }
-                if kind?.endsBand(before: conflicts.row(after: index)) == true {
-                    bandLines.append(CGRect(x: 0, y: row.maxY - 1, width: row.width, height: 1))
-                }
-                return
-            }
             switch line.kind {
             case .added: solidBars.append(bar)
             case .removed: stripedBars.append(bar)
@@ -156,10 +142,6 @@ final class LineNumberGutter: NSView {
 
         NSColor.tertiaryLabelColor.setFill()
         CTFontDrawGlyphs(metrics.numberFont, glyphs, positions, glyphs.count, context)
-        for (color, bars) in coloredBars {
-            color.setFill()
-            context.fill(bars)
-        }
         NSColor.separatorColor.setFill()
         for line in bandLines {
             line.fill(using: .sourceOver)

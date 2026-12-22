@@ -21,8 +21,6 @@ public final class DiffTextController: NSObject {
     private var hunkButtons: [HunkButton] { [hunkButton, splittingHunkButton, stagingHunkButton] }
     /// What each hunk's band says, over the gutter and the text.
     let hunkHeaders = HunkHeaders()
-    /// What each side of a conflict is, over the gutter and the text.
-    let conflictSideLabels = ConflictSideLabels()
     public private(set) var document: DiffDocument?
     /// Whether the view only shows a diff, as the sample in Settings does: its
     /// text can't be selected, and it has no scrollers.
@@ -85,30 +83,41 @@ public final class DiffTextController: NSObject {
     /// Says that the text has scrolled, either way.
     var scrolled: (() -> Void)?
 
-    /// Resolves one of a file's conflicts, or puts one back, or nil when the
+    /// Does what someone asks about one of a file's conflicts, or nil when the
     /// document showing has none to resolve (decision 60).
     public var resolveConflict: ((ConflictRequest) -> Void)? {
-        didSet { updateConflictBars() }
+        didSet { updateConflictCards() }
     }
 
-    /// Makes what goes around each unresolved conflict in view, while an agent is
-    /// working on them, or nil while none is (decision 68). The view that's made
-    /// shouldn't take clicks, since it sits over the conflict's buttons.
-    public var makeConflictOutline: (() -> NSView)? {
-        didSet {
-            conflictOutlines.forEach { $0.removeFromSuperview() }
-            conflictOutlines = []
-            updateConflictOutlines()
-        }
+    /// Which conflict's card the keys act on, and how an agent is getting on.
+    public var conflictStatus = ConflictStatus() {
+        didSet { if conflictStatus != oldValue { updateConflictCards() } }
     }
 
-    /// The bars on the conflicts' bands in view, and spare ones, which stay
-    /// rather than being made again as the text scrolls.
-    private var conflictBars: [ConflictBar] = []
-    /// What's around the unresolved conflicts in view, and spare ones.
-    private var conflictOutlines: [NSView] = []
-    /// Where someone is writing the lines that resolve a conflict.
-    private var editor: NSPopover?
+    /// Makes what goes around a conflict's card while an agent is working on it
+    /// (decision 68). The view that's made shouldn't take clicks, since it's over
+    /// the card's buttons.
+    public var makeConflictOutline: (() -> NSView)?
+    /// How round a conflict's card is, which what goes around it follows.
+    public static let conflictCornerRadius = ConflictCardLayout.cornerRadius
+    /// Makes the mark at the card's foot meanwhile.
+    public var makeAgentMark: (() -> NSView)?
+
+    /// Handles a key pressed while the text has the keyboard, and returns whether
+    /// it did.
+    public var keyPressed: ((NSEvent) -> Bool)? {
+        get { textView.keyPressed }
+        set { textView.keyPressed = newValue }
+    }
+
+    /// The cards in view, by their conflict.
+    private(set) var conflictCards: [Int: ConflictCardView] = [:]
+    /// The version someone clicked, which stays where it is when the versions above
+    /// it fold.
+    private var clickedVersion: (conflict: Int, version: ConflictVersionID)?
+    /// Moves the text by some points once it shows another document, when this isn't
+    /// what scrolls it.
+    var shifted: ((CGFloat) -> Void)?
 
     /// The space above and below the text.
     private static let inset: CGFloat = 4
@@ -129,9 +138,6 @@ public final class DiffTextController: NSObject {
     private var metrics: DiffMetrics {
         document?.metrics ?? .current
     }
-    /// How far a conflict's outline stays from the view's sides, so that the
-    /// light's glow isn't cut off along them.
-    static let outlineInset: CGFloat = 2
 
     override public init() {
         // Made this way, it uses TextKit 1, and it doesn't own its text system.
@@ -152,7 +158,7 @@ public final class DiffTextController: NSObject {
 
         gutter = LineNumberGutter(textView: textView)
         sides = SideBySideView(
-            gutter: gutter, scrollView: scrollView, headers: [hunkHeaders, conflictSideLabels], hunkButtons: [hunkButton, splittingHunkButton, stagingHunkButton]
+            gutter: gutter, scrollView: scrollView, headers: [hunkHeaders], hunkButtons: [hunkButton, splittingHunkButton, stagingHunkButton]
         )
         view = sides
 
@@ -165,6 +171,7 @@ public final class DiffTextController: NSObject {
         sides.pointerChanged = { [weak self] in
             self?.updateHunkButton()
             self?.otherSide?.updateHunkButton()
+            self?.hoverConflictCards()
         }
         sides.isOnGap = { [weak self] point in self?.gap(atWindowPoint: point) != nil }
         sides.pressed = { [weak self] point in
@@ -180,10 +187,11 @@ public final class DiffTextController: NSObject {
         // go again once it has.
         scrollView.tiled = { [weak self] in
             self?.updateHunkButton()
-            self?.updateConflictBars()
+            self?.updateConflictCards()
         }
         textView.menuItems = { [weak self] point in self?.hunkMenuItems(atTextY: point.y) ?? [] }
         textView.isCovered = { [weak self] point in self?.isCovered(atWindowPoint: point) ?? false }
+        textView.clicked = { [weak self] point in self?.clickedText(atWindowPoint: point) }
 
         configureTextView()
         followMetrics()
@@ -202,7 +210,7 @@ public final class DiffTextController: NSObject {
             textView.scroll(position)
         }
         updateHunkButton()
-        updateConflictBars()
+        updateConflictCards()
     }
 
     /// Makes this one of many files in one scroll. The view is only as tall as
@@ -220,7 +228,7 @@ public final class DiffTextController: NSObject {
     @objc private func clipViewScrolled() {
         gutter.needsDisplay = true
         updateHunkButton()
-        updateConflictBars()
+        updateConflictCards()
         scrolled?()
     }
 
@@ -251,6 +259,10 @@ public final class DiffTextController: NSObject {
             position.x *= document.metrics.columnWidth / old.columnWidth
             position.y = (position.y * document.metrics.lineHeight / old.lineHeight).rounded()
         }
+        if keepingPosition, let shift = shiftForClickedVersion(to: document) {
+            if let shifted { shifted(shift) } else { position.y = max(0, position.y + shift) }
+        }
+        clickedVersion = nil
         // The selection is a place in the old text, which the new one may not have.
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         letGoOfDocument()
@@ -271,8 +283,7 @@ public final class DiffTextController: NSObject {
         // goes there once it has one.
         waitingPosition = scrollView.contentSize.height > 0 ? nil : position
         updateHunkButton()
-        editor?.close()
-        updateConflictBars()
+        updateConflictCards()
     }
 
     /// Where a document that's just been selected starts. Hunks start at the
@@ -559,20 +570,21 @@ public final class DiffTextController: NSObject {
         isCoveredByControl(atWindowPoint: point) || gap(atWindowPoint: point) != nil
     }
 
+    /// A card's lines are text that can be selected, but a click on them checks the
+    /// version they're in, so the pointer stays an arrow all over the card.
     private func isCoveredByControl(atWindowPoint point: NSPoint) -> Bool {
         let inView = view.convert(point, from: nil)
-        let controls: [NSView] = conflictBars + hunkButtons
-        return controls.contains { !$0.isHidden && $0.frame.contains(inView) }
+        if hunkButtons.contains(where: { !$0.isHidden && $0.frame.contains(inView) }) { return true }
+        return conflictCards.values.contains { !$0.isHidden && $0.frame.contains(inView) }
     }
 
-    /// Puts a bar on each conflict's band in view, as wide as the view, so that its
-    /// label and buttons stay put as the text scrolls sideways. A bar has no buttons
-    /// while the conflicts can't be resolved from here.
-    func updateConflictBars() {
-        updateConflictOutlines()
-        updateConflictSideLabels()
-        guard let document, let conflicts = document.conflicts, !document.conflictBands.isEmpty else {
-            conflictBars.forEach { $0.isHidden = true }
+    /// Puts each conflict's card over its rows, as wide as the view, so that its
+    /// names and buttons stay put as the text scrolls sideways. The cards have no
+    /// checks and no buttons while the conflicts can't be resolved from here.
+    func updateConflictCards() {
+        guard let document, let conflicts = document.conflicts else {
+            conflictCards.values.forEach { $0.removeFromSuperview() }
+            conflictCards = [:]
             return
         }
         let clip = scrollView.contentView
@@ -581,114 +593,106 @@ public final class DiffTextController: NSObject {
         let shown = textView.visibleRect
         let firstRow = Int(((shown.minY - origin) / metrics.lineHeight).rounded(.down))
         let lastRow = Int(((shown.maxY - origin) / metrics.lineHeight).rounded(.up))
-        let bands = document.conflictBands.filter { $0.row + ConflictBand.rowCount > firstRow && $0.row <= lastRow }
-        let count = document.conflictBands.count
-        while conflictBars.count < bands.count {
-            let bar = ConflictBar()
-            bar.onAction = { [weak self] bar, action, button in self?.conflictAction(action, of: bar, from: button) }
-            bar.scrollTarget = scrollView
-            sides.addSubview(bar)
-            conflictBars.append(bar)
+        // One that's being written in stays, so that it keeps the keyboard.
+        let layouts = conflicts.cards.filter { layout in
+            layout.rows.upperBound > firstRow && layout.rows.lowerBound <= lastRow || layout.card.draft != nil
         }
-        for (index, bar) in conflictBars.enumerated() {
-            guard index < bands.count else {
-                bar.isHidden = true
-                continue
-            }
-            let band = bands[index]
-            bar.show(band, sides: conflicts.sides, of: count, canResolve: resolveConflict != nil)
-            let top = origin + CGFloat(band.row) * metrics.lineHeight
-            let row = view.convert(NSRect(x: 0, y: top, width: 1, height: ConflictBar.height(lineHeight: metrics.lineHeight)), from: textView)
-            bar.place(in: NSRect(x: 0, y: row.minY, width: visible.maxX, height: row.height), covered: scrollerCover(of: visible))
-            bar.isHidden = row.maxY <= visible.minY || row.minY >= visible.maxY
+        let inView = Set(layouts.map(\.conflict))
+        for (conflict, card) in conflictCards where !inView.contains(conflict) {
+            card.removeFromSuperview()
+            conflictCards[conflict] = nil
         }
+        for layout in layouts {
+            let card = conflictCards[layout.conflict] ?? makeConflictCard(layout, sides: conflicts.sides)
+            card.show(layout, sides: conflicts.sides, metrics: metrics, status: conflictStatus, canResolve: resolveConflict != nil && layout.hasFoot)
+            card.textStart = clip.convert(NSPoint(x: clip.bounds.minX, y: 0), to: view).x
+            card.covered = scrollerCover(of: visible)
+            let rows = view.convert(
+                NSRect(x: 0, y: origin + CGFloat(layout.rows.lowerBound) * metrics.lineHeight, width: 1, height: card.height), from: textView
+            )
+            let frame = NSRect(x: 0, y: rows.minY, width: view.bounds.width, height: card.height)
+            if card.frame != frame { card.frame = frame }
+        }
+        hoverConflictCards()
     }
 
-    /// Puts what each side in view is on the row above its lines, from the view's
-    /// left edge to the scroller.
-    private func updateConflictSideLabels() {
-        guard let document, let conflicts = document.conflicts, !conflicts.labels.isEmpty else {
-            conflictSideLabels.labels = []
-            return
+    private func makeConflictCard(_ layout: ConflictCardLayout, sides names: ConflictSides) -> ConflictCardView {
+        let card = ConflictCardView(layout, sides: names, metrics: metrics)
+        card.send = { [weak self] request in
+            guard let self else { return }
+            if case .toggle(let conflict, let version) = request { clickedVersion = (conflict, version) }
+            // The keys work on the card that was clicked. Lines being written have
+            // the keyboard themselves.
+            switch request {
+            case .edit, .resizeDraft: break
+            default: takeKeyboard()
+            }
+            resolveConflict?(request)
         }
-        let lineHeight = metrics.lineHeight
-        let origin = textView.textContainerOrigin.y
-        let shown = textView.visibleRect
-        let firstRow = Int(((shown.minY - origin) / lineHeight).rounded(.down))
-        let lastRow = Int(((shown.maxY - origin) / lineHeight).rounded(.up))
+        card.makeOutline = { [weak self] in self?.makeConflictOutline?() ?? NSView() }
+        card.makeAgentMark = { [weak self] in self?.makeAgentMark?() ?? NSView() }
+        card.giveBackKeyboard = { [weak self] in self?.takeKeyboard() }
+        card.bringIntoView = { [weak self, weak card] part, line in card.map { self?.bringIntoView(part, orLine: line, of: $0) } }
+        card.scrollTarget = scrollView
+        conflictCards[layout.conflict] = card
+        sides.addSubview(card)
+        return card
+    }
+
+    /// Gives the keyboard to the text, or to the stack it's in.
+    private func takeKeyboard() {
+        view.window?.makeFirstResponder(textView.stack?.documentView ?? textView)
+    }
+
+    /// Scrolls no further than it takes to show a part of a card, or the line of it
+    /// when the part is taller than the view.
+    private func bringIntoView(_ part: NSRect, orLine line: NSRect, of card: ConflictCardView) {
+        let stack = (scrollView as? TilingScrollView)?.stack
+        let scrollView = stack ?? scrollView
+        guard let content = scrollView.documentView else { return }
+        let clip = scrollView.contentView, held = stack?.heldHeight() ?? 0
+        let wanted = content.convert(part.height <= clip.bounds.height - held ? part : line, from: card)
+        let y = max(min(clip.bounds.minY, wanted.minY - held), wanted.maxY - clip.bounds.height)
+        guard y != clip.bounds.minY else { return }
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: NSPoint(x: clip.bounds.minX, y: y), size: clip.bounds.size)).origin)
+        scrollView.reflectScrolledClipView(clip)
+    }
+
+    private func hoverConflictCards() {
+        guard !conflictCards.isEmpty else { return }
+        let pointer = sides.isPointerInside ? view.window?.mouseLocationOutsideOfEventStream : nil
+        let inView = pointer.map { view.convert($0, from: nil) }.flatMap { view.bounds.contains($0) ? $0 : nil }
+        for card in conflictCards.values { card.pointerMoved(to: inView.flatMap { card.frame.contains($0) ? card.convert($0, from: view) : nil }) }
+    }
+
+    /// A click on the text that selected none of it, which on a conflict's version
+    /// checks it.
+    private func clickedText(atWindowPoint point: NSPoint) {
+        guard resolveConflict != nil else { return }
+        let inView = view.convert(point, from: nil)
+        guard let card = conflictCards.values.first(where: { $0.frame.contains(inView) }) else { return }
+        card.clicked(at: card.convert(inView, from: view))
+    }
+
+    /// How far a newer document has to move for the version someone clicked to stay
+    /// under the pointer.
+    private func shiftForClickedVersion(to document: DiffDocument) -> CGFloat? {
+        guard let clickedVersion, let old = self.document?.conflicts?.cards.first(where: { $0.conflict == clickedVersion.conflict }),
+              let new = document.conflicts?.cards.first(where: { $0.conflict == clickedVersion.conflict }),
+              let oldTop = ConflictCardView.top(of: clickedVersion.version, in: old, lineHeight: metrics.lineHeight),
+              let newTop = ConflictCardView.top(of: clickedVersion.version, in: new, lineHeight: document.metrics.lineHeight)
+        else { return nil }
+        let shift = newTop - oldTop + CGFloat(new.rows.lowerBound) * document.metrics.lineHeight - CGFloat(old.rows.lowerBound) * metrics.lineHeight
+        return shift == 0 ? nil : shift
+    }
+
+    /// Brings a conflict's card into view, for a view that does its own scrolling.
+    public func reveal(conflict: Int) {
+        guard let row = document?.row(ofConflict: conflict) else { return }
+        let y = textView.textContainerOrigin.y + CGFloat(row) * metrics.lineHeight
         let clip = scrollView.contentView
-        let visible = view.convert(clip.bounds, from: clip)
-        let end = visible.maxX - scrollerCover(of: visible) - 8
-        conflictSideLabels.labels = conflicts.labels.filter { firstRow...lastRow ~= $0.key }.sorted { $0.key < $1.key }.map { row, label in
-            let box = conflictSideLabels.convert(NSRect(x: 0, y: origin + CGFloat(row) * lineHeight, width: 1, height: lineHeight), from: textView)
-            return ConflictSideLabels.Label(
-                label: label,
-                box: NSRect(x: DiffStyle.bandInset, y: box.minY, width: max(0, end - DiffStyle.bandInset), height: lineHeight)
-            )
-        }
-    }
-
-    /// Puts an outline around each unresolved conflict in view: the whole section,
-    /// line numbers included, as wide as the view whichever way the text is
-    /// scrolled sideways, and cut off where it runs past the view's top or bottom.
-    private func updateConflictOutlines() {
-        guard let make = makeConflictOutline, let document else {
-            conflictOutlines.forEach { $0.isHidden = true }
-            return
-        }
-        let origin = textView.textContainerOrigin.y
-        let shown = textView.visibleRect
-        let firstRow = Int(((shown.minY - origin) / metrics.lineHeight).rounded(.down))
-        let lastRow = Int(((shown.maxY - origin) / metrics.lineHeight).rounded(.up))
-        let blocks = document.unresolvedConflictRows.filter { $0.upperBound > firstRow && $0.lowerBound <= lastRow }
-        while conflictOutlines.count < blocks.count {
-            let outline = make()
-            // Under the bars and the hunk's button, which it mustn't draw across.
-            sides.addSubview(outline, positioned: .above, relativeTo: scrollView)
-            conflictOutlines.append(outline)
-        }
-        for (index, outline) in conflictOutlines.enumerated() {
-            guard index < blocks.count else {
-                outline.isHidden = true
-                continue
-            }
-            let rows = blocks[index]
-            // It starts at the top of the conflict's band, which has no gap above it.
-            let block = view.convert(
-                NSRect(x: 0, y: origin + CGFloat(rows.lowerBound) * metrics.lineHeight, width: 1, height: CGFloat(rows.count) * metrics.lineHeight),
-                from: textView
-            )
-            outline.frame = NSRect(x: Self.outlineInset, y: block.minY, width: max(view.bounds.width - 2 * Self.outlineInset, 0), height: block.height)
-            outline.isHidden = false
-        }
-    }
-
-    private func conflictAction(_ action: ConflictBar.Action, of bar: ConflictBar, from button: NSButton) {
-        switch action {
-        case .keep(let choice): resolveConflict?(.choose(bar.conflict, choice))
-        case .undo: resolveConflict?(.undo(bar.conflict))
-        case .showSides(let shows): resolveConflict?(.showSides(bar.conflict, shows))
-        case .edit: edit(bar.conflict, from: button)
-        }
-    }
-
-    /// Opens a box for writing the lines that resolve a conflict, under its Edit…
-    /// button, starting with both sides.
-    private func edit(_ conflict: Int, from button: NSButton) {
-        guard let document, let text = document.conflicts?.edits[conflict] else { return }
-        editor?.close()
-        let count = document.conflictBands.count
-        let controller = ConflictEditor(heading: "Conflict \(conflict + 1) of \(count)", text: text)
-        let popover = NSPopover()
-        popover.contentViewController = controller
-        popover.behavior = .transient
-        controller.onFinish = { [weak self, weak popover] text in
-            popover?.close()
-            guard let self, let text, self.document === document else { return }
-            self.resolveConflict?(.choose(conflict, .lines(ConflictedFile.lines(typed: text))))
-        }
-        editor = popover
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+        let top = min(max(0, y - (clip.bounds.height / 4).rounded()), max(0, textView.frame.height - clip.bounds.height))
+        textView.scroll(NSPoint(x: clip.bounds.minX, y: top))
     }
 
     /// TextKit keeps most of a text view's settings with its layout manager, so
@@ -779,7 +783,7 @@ private final class TilingScrollView: NSScrollView {
 }
 
 /// Puts the gutter on the left and the text in the rest, and the hunks' headers and
-/// buttons and the conflicts' sides' names over those, where they don't scroll. It
+/// buttons and the conflicts' cards over those, where they don't scroll sideways. It
 /// says when the pointer moves over any of it.
 private final class SideBySideView: NSView {
     private let gutter: LineNumberGutter

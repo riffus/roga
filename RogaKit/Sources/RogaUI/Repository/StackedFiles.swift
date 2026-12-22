@@ -44,7 +44,7 @@ final class StackedFiles {
         case on
         /// Some of the file is staged.
         case partly
-        /// There's nothing to check: it has conflicts, or it's a submodule whose
+        /// There's nothing to check: it has conflicts left, or it's a submodule whose
         /// own buttons say what's right for it (decision 75).
         case unavailable
     }
@@ -56,10 +56,16 @@ final class StackedFiles {
         var source: PatchSource
         /// Nil for a file that can't be staged, as a commit's.
         var check: Check?
+        /// Whether it shows its conflicts as cards, which it goes on doing once each
+        /// of them has an answer (decision 203).
+        var isConflict = false
 
         var id: Key { key }
         /// Whether this is what's staged of a file that has more to stage.
         var isStagedPart: Bool { key.part == .staged }
+        /// What its check says as far as folding goes. Resolving a file's last
+        /// conflict checks it, and its cards stay open for a change of mind.
+        fileprivate var checkForFolding: Check? { isConflict ? .unavailable : check }
     }
 
     /// Files with more changed lines than this start out folded.
@@ -160,7 +166,7 @@ final class StackedFiles {
     @ObservationIgnored var isJJWorkspace = false
     /// What the buttons on a submodule's row run.
     @ObservationIgnored var submoduleCommands: SubmoduleCommands?
-    /// Asks the agent Describe runs about a file's conflicts.
+    /// Names the sides of a file's conflicts.
     @ObservationIgnored var nameConflicts: (_ labels: (ours: String, theirs: String, base: String?)?) async -> ConflictSides = { _ in ConflictNaming().sides(oursLabel: "HEAD", theirsLabel: "") }
 
     private var selectedFile: SelectedFile { commit.selectedFile }
@@ -175,7 +181,10 @@ final class StackedFiles {
         // By then half of the message's Commit button has gone.
         stack.leadFoot = BoxRow.height / 2
         stack.barHeldChanged = { [weak self] in self?.isBarHeld = $0 }
-        stack.keyPressed = { [weak self] in self?.handle($0) ?? false }
+        stack.keyPressed = { [weak self] in
+            self?.stack.stopRepeatingClicks()
+            return self?.handle($0) ?? false
+        }
         changes.conflictsChanged = { [weak self] path in self?.readConflictsAgain(of: path) }
     }
 
@@ -192,14 +201,23 @@ final class StackedFiles {
         var file: DiffFile
         var group: WorktreeChanges.Group
         var stagedPart: DiffFile?
+        var isConflict = false
     }
 
     /// The files of a worktree's changes in one list, by their paths, with the
     /// conflicts first. Where a file is doesn't depend on what's staged of it, so
     /// checking one moves nothing.
-    static func files(of changes: WorktreeChanges, isJJ: Bool) -> [ListedFile] {
-        let conflicts = changes.conflicted.map { ListedFile(file: $0, group: .conflicted) }
+    ///
+    /// - Parameter answered: The files whose conflicts all have an answer, which
+    ///   stay with the conflicts though they're staged.
+    static func files(of changes: WorktreeChanges, isJJ: Bool, answered: Set<String> = []) -> [ListedFile] {
         var staged = Dictionary(changes.staged.map { ($0.path, $0) }) { first, _ in first }
+        var conflicts = changes.conflicted.map { ListedFile(file: $0, group: .conflicted, isConflict: !$0.isSubmodule) }
+        let conflicted = Set(changes.conflicted.map(\.path))
+        for path in answered.subtracting(conflicted) {
+            if let file = staged.removeValue(forKey: path) { conflicts.append(ListedFile(file: file, group: .staged, isConflict: true)) }
+        }
+        conflicts.sort { $0.file.path.utf8.lexicographicallyPrecedes($1.file.path.utf8) }
         var files: [ListedFile] = []
         for group in [WorktreeChanges.Group.unstaged, .untracked] {
             for file in changes[group] {
@@ -211,9 +229,9 @@ final class StackedFiles {
         return conflicts + files
     }
 
-    private static func check(_ file: ListedFile) -> Check {
+    private func check(_ file: ListedFile) -> Check {
         switch file.group {
-        case .conflicted: return .unavailable
+        case .conflicted: return changes.canToggle(file.file, in: .conflicted) ? .off : .unavailable
         case .staged: return .on
         case .unstaged, .untracked:
             if let staging = file.file.submoduleStaging, staging != .recordsNewCommits { return .unavailable }
@@ -243,10 +261,10 @@ final class StackedFiles {
     /// Shows what's uncommitted, or a newer list of it.
     func show(_ changed: WorktreeChanges) {
         var rows: [Row] = []
-        for listed in Self.files(of: changed, isJJ: isJJWorkspace) {
+        for listed in Self.files(of: changed, isJJ: isJJWorkspace, answered: changes.conflicts.answered) {
             rows.append(Row(
                 key: Key(path: listed.file.path), file: listed.file, group: listed.group, source: changes.source(listed.group, changed),
-                check: isJJWorkspace ? nil : Self.check(listed)
+                check: isJJWorkspace ? nil : check(listed), isConflict: listed.isConflict
             ))
             if let staged = listed.stagedPart, !isJJWorkspace {
                 rows.append(Row(
@@ -264,7 +282,12 @@ final class StackedFiles {
     /// Shows the files of what's selected in history.
     func show(_ groups: [SelectedCommit.FileGroup], of subject: SelectedCommit.Subject) {
         show(groups.flatMap { group in
-            group.files.map { Row(key: Key(path: $0.path, part: groups.count > 1 ? .group(group.group) : .file), file: $0, group: group.group, source: group.source) }
+            group.files.map { file in
+                Row(
+                    key: Key(path: file.path, part: groups.count > 1 ? .group(group.group) : .file), file: file, group: group.group, source: group.source,
+                    isConflict: group.group == .conflicted && !file.isSubmodule
+                )
+            }
         }, of: .commit(subject))
     }
 
@@ -307,7 +330,9 @@ final class StackedFiles {
             // has said what it has there.
             contents = contents.filter { keys.contains($0.key) }
             originals = originals.filter { keys.contains($0.key) }
-            for key in Set(old.map(\.key)).subtracting(keys) {
+            // One whose conflicts were taken care of somewhere else shows its patch.
+            let read = Set(rows.lazy.filter(isRead).map(\.key))
+            for key in Set(old.map(\.key)).subtracting(read) {
                 readers[key] = nil
                 following.removeValue(forKey: key)?.cancel()
             }
@@ -316,7 +341,7 @@ final class StackedFiles {
         let followedKey = isNew ? selectedKey.flatMap { key in
             key.path == (changes.isSelected ? changes.preferredPath : commit.preferredPath) ? key : nil
         } : nil
-        if startsFolded, let followedKey, let row = row(followedKey) { folds[followedKey] = (isOpenUnlessFolded(row), row.check) }
+        if startsFolded, let followedKey, let row = row(followedKey) { folds[followedKey] = (isOpenUnlessFolded(row), row.checkForFolding) }
         if isNew || readsAgain { read() }
         place(fromStart: isNew)
         stack.prepareAgain()
@@ -335,7 +360,9 @@ final class StackedFiles {
 
     /// Whether a file's diff shows under its row.
     func isOpen(_ row: Row) -> Bool {
-        if let fold = folds[row.key], fold.check == row.check { return fold.isOpen }
+        if let fold = folds[row.key], fold.check == row.checkForFolding { return fold.isOpen }
+        // A conflict is what's left to do, so it's open from the start.
+        if row.isConflict, case .changes = subject { return true }
         return !startsFolded && isOpenUnlessFolded(row)
     }
 
@@ -349,7 +376,7 @@ final class StackedFiles {
 
     func toggleOpen(_ key: Key) {
         guard let row = row(key) else { return }
-        folds[key] = (!isOpen(row), row.check)
+        folds[key] = (!isOpen(row), row.checkForFolding)
         update(key)
     }
 
@@ -366,7 +393,7 @@ final class StackedFiles {
     func setAllOpen(_ isOpen: Bool) {
         startsFolded = !isOpen
         defaults.set(startsFolded, forKey: DiffSettings.startsFolded)
-        for row in rows { folds[row.key] = (isOpen, row.check) }
+        for row in rows { folds[row.key] = (isOpen, row.checkForFolding) }
         place()
     }
 
@@ -394,7 +421,7 @@ final class StackedFiles {
     func toggleWholeFile(_ key: Key) {
         if wholeFiles.remove(key) == nil { wholeFiles.insert(key) }
         guard let row = row(key) else { return }
-        if !isOpen(row) { folds[key] = (true, row.check) }
+        if !isOpen(row) { folds[key] = (true, row.checkForFolding) }
         update(key)
         Task { await read(row) }
     }
@@ -413,7 +440,7 @@ final class StackedFiles {
     }
 
     /// Whether a file shows something other than a patch.
-    private func isRead(byReader row: Row) -> Bool { row.file.isSubmodule || row.group == .conflicted }
+    private func isRead(byReader row: Row) -> Bool { row.file.isSubmodule || row.isConflict }
 
     /// Reads every file's patch, with one git for each place they come from. What's
     /// showing stays until what's new is there.
@@ -599,16 +626,111 @@ final class StackedFiles {
             await reader.loading?.value
             guard !Task.isCancelled else { return }
             update(key)
+            if let wanted = wantedConflict, wanted.path == key.path { reveal(wanted, in: key) }
         }
     }
 
     private func readConflictsAgain(of path: String) {
-        for row in rows where row.file.path == path && row.group == .conflicted {
+        for row in rows where row.file.path == path && row.isConflict {
             guard let reader = readers[row.key] else { continue }
             reader.refresh(row.file, from: row.source)
             followReader(row.key)
         }
     }
+
+    /// Whether any file has conflicts to resolve here, or had some that have an
+    /// answer now.
+    var hasConflicts: Bool {
+        guard case .changes = subject else { return false }
+        return rows.contains(where: \.isConflict)
+    }
+
+    /// The conflict to bring into view once its file has been read.
+    @ObservationIgnored private var wantedConflict: ConflictResolution.Place?
+
+    /// Goes to the next conflict or the one before from the bar's arrows. The pane
+    /// can scroll a card under the pointer then, and a second click is for the arrow.
+    func clickArrow(by step: Int) {
+        goToConflict(by: step)
+        stack.repeatClick { [weak self] in self?.goToConflict(by: step) }
+    }
+
+    /// Goes to the next conflict that's left, or the one before, around at either
+    /// end. Once none are left it goes through all of them.
+    func goToConflict(by step: Int) {
+        var places: [(place: ConflictResolution.Place, isLeft: Bool)] = []
+        for row in rows where row.isConflict {
+            // One with nothing left to choose has no card, and still has to be
+            // staged.
+            let cards = changes.conflicts.progress(of: row.file.path)?.cards.map(\.isResolved) ?? [row.group != .conflicted]
+            places += cards.enumerated().map { (ConflictResolution.Place(path: row.file.path, index: $0), !$1) }
+        }
+        let current = places.firstIndex { place, _ in
+            selectedKey?.path == place.path && place.index == (changes.currentConflict(in: place.path) ?? 0)
+        } ?? (step > 0 ? -1 : places.count)
+        let any = !places.contains(where: \.isLeft)
+        // From the one after the current one, around to the current one itself.
+        for distance in 1...max(places.count, 1) {
+            let index = ((current + step * distance) % places.count + places.count) % places.count
+            if any || places[index].isLeft { return go(to: places[index].place) }
+        }
+    }
+
+    /// Goes to one of the conflicts, and makes it the one the keys act on.
+    func go(to conflict: ConflictResolution.Place) {
+        guard let row = rows.first(where: { $0.isConflict && $0.file.path == conflict.path }) else { return }
+        select(row.key, takesKeyboard: true)
+        changes.point(at: conflict)
+        if !isOpen(row) { toggleOpen(row.key) }
+        reveal(conflict, in: row.key)
+    }
+
+    private func reveal(_ conflict: ConflictResolution.Place, in key: Key) {
+        guard let row = readers[key]?.document?.row(ofConflict: conflict.index) else {
+            // Its text is read as it comes into view.
+            let isWaiting = readers[key]?.shown == nil
+            wantedConflict = isWaiting ? conflict : nil
+            stack.scroll(to: key)
+            return
+        }
+        wantedConflict = nil
+        stack.reveal(textRow: row, of: key)
+    }
+
+    /// Goes one conflict up or down in the selected file, and says whether there was
+    /// one to go to.
+    private func stepConflict(by step: Int) -> Bool {
+        guard case .changes = subject, let key = selectedKey, let row = row(key), row.isConflict, isOpen(row),
+              let current = changes.currentConflict(in: key.path), let cards = changes.conflicts.progress(of: key.path)?.cards,
+              cards.indices.contains(current + step)
+        else { return false }
+        go(to: ConflictResolution.Place(path: key.path, index: current + step))
+        return true
+    }
+
+    /// Goes to the conflict or the file above or below. The conflicts of an open file
+    /// come one at a time, and then the file after it (decision 203).
+    private func move(by step: Int) {
+        guard !stepConflict(by: step) else { return }
+        let before = selectedKey
+        selectFile(by: step)
+        guard selectedKey != before, let key = selectedKey, let row = row(key), row.isConflict, isOpen(row),
+              let count = changes.conflicts.progress(of: key.path)?.cards.count, count > 0
+        else { return }
+        go(to: ConflictResolution.Place(path: key.path, index: step > 0 ? 0 : count - 1))
+    }
+
+    /// Does what a key does to the selected file's conflicts, and says whether it did
+    /// anything.
+    private func pressConflictKey(_ event: NSEvent) -> Bool {
+        guard case .changes = subject, let key = selectedKey, let row = row(key), row.isConflict, isOpen(row), let reader = readers[key],
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+        else { return false }
+        return changes.pressConflictKey(event.charactersIgnoringModifiers, in: reader, asking: agent)
+    }
+
+    /// The agent that can be asked about conflicts.
+    private var agent: GenerationSetup? { environment[AgentProvider.self]?.generation() }
 
     // MARK: Placing
 
@@ -733,14 +855,15 @@ final class StackedFiles {
     private func handle(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch event.specialKey {
-        case .downArrow?: selectFile(by: 1)
-        case .upArrow?: selectFile(by: -1)
+        case .downArrow?: move(by: 1)
+        case .upArrow?: move(by: -1)
         case .leftArrow?, .rightArrow?:
             guard let key = selectedKey, let row = row(key) else { return false }
             if isOpen(row) != (event.specialKey == .rightArrow) { toggleOpen(key) }
         case .pageDown?: stack.scrollView.pageDown(nil)
         case .pageUp?: stack.scrollView.pageUp(nil)
         default:
+            if pressConflictKey(event) { return true }
             guard event.charactersIgnoringModifiers == " ", changes.isSelected, !isJJWorkspace else { return false }
             changes.toggleSelectedFile()
         }
@@ -782,7 +905,7 @@ final class StackedFiles {
     }
 
     private func hunkCommands(_ row: Row) -> SelectedChanges.HunkCommands {
-        guard let group = row.group, case .changes = subject, layout(of: row.key) == .hunks else { return SelectedChanges.HunkCommands() }
+        guard let group = row.group, !row.isConflict, case .changes = subject, layout(of: row.key) == .hunks else { return SelectedChanges.HunkCommands() }
         return changes.hunkCommands(of: row.file, in: group) { [weak self] in
             guard let self, let patch = originals[row.key], let now = self.row(row.key), let group = now.group else { return nil }
             return SelectedChanges.ShownHunks(file: now.file, group: group, patch: patch)
@@ -930,18 +1053,30 @@ extension StackedFiles: DiffStackSource {
         controller.squashHunk = commands.squash
         controller.splitHunk = commands.split
         controller.toggleGap = layout(of: key) == .hunks && !isRead(byReader: row) ? { [weak self] in self?.toggleGap($0, of: key) } : nil
-        var agentIsResolving = false
-        if case .worktree(_, .conflicted, _) = row.source {
-            agentIsResolving = changes.agentWork[row.file.path]?.isWorking == true
+        if row.isConflict, case .changes = subject {
+            controller.makeConflictOutline = { AgentOutlineView.aroundWork(cornerRadius: DiffTextController.conflictCornerRadius) }
+            controller.makeAgentMark = { [weak self] in HostedView(AnyView(AgentMark(state: .working).environment(\.self, self?.environment ?? EnvironmentValues()))) }
+            controller.conflictStatus = changes.conflictStatus(of: key.path, asking: agent)
             controller.resolveConflict = { [weak self] request in
                 guard let self else { return }
-                changes.resolve(request, in: readers[key])
+                select(key)
+                changes.resolve(request, in: readers[key], asking: agent)
+            }
+            controller.keyPressed = { [weak self] event in
+                guard let self else { return false }
+                stack.stopRepeatingClicks()
+                switch event.specialKey {
+                case .downArrow?, .upArrow?:
+                    guard event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty else { return false }
+                    move(by: event.specialKey == .downArrow ? 1 : -1)
+                    return true
+                default: return pressConflictKey(event)
+                }
             }
         } else {
             controller.resolveConflict = nil
-        }
-        if (controller.makeConflictOutline != nil) != agentIsResolving {
-            controller.makeConflictOutline = agentIsResolving ? { AgentOutlineView.aroundWork(cornerRadius: 6) } : nil
+            controller.keyPressed = nil
+            controller.conflictStatus = ConflictStatus()
         }
         controller.focused = { [weak self] in self?.select(key) }
     }

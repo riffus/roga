@@ -123,14 +123,14 @@ struct DiffMetricsTests {
         #expect(DiffTextBuilder.document(forShort: try patch(), in: menlo).font == menlo)
     }
 
-    @Test func aConflictsBandIsTwoRowsOfTheFontTall() throws {
+    @Test func aConflictsCardTakesWholeRowsOfTheFont() throws {
         let sides = ConflictSides(
             ours: .init(name: "main", detail: "a", keepTitle: "Keep main's", keptTitle: "Kept main's"),
             theirs: .init(name: "origin/main", detail: "b", keepTitle: "Keep theirs", keptTitle: "Kept theirs")
         )
         let file = ConflictedFile.parse(Array("top\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\nend\n".utf8))
         let metrics = DiffMetrics.of(menlo)
-        let document = DiffTextBuilder.build(file, choices: [:], sides: sides, metrics: metrics)
+        let document = DiffTextBuilder.build(file, sides: sides, metrics: metrics)
         #expect(document.font == menlo)
 
         let controller = DiffTextController()
@@ -138,10 +138,10 @@ struct DiffMetricsTests {
         controller.view.layoutSubtreeIfNeeded()
         controller.resolveConflict = { _ in }
         controller.show(document)
-        let bar = try #require(controller.view.subviews.compactMap { $0 as? ConflictBar }.first { !$0.isHidden })
-        #expect(bar.frame.height == 2 * metrics.lineHeight)
+        let card = try #require(controller.conflictCards[0])
+        #expect(card.frame.height == CGFloat(document.rowCount - 2) * metrics.lineHeight)
         let textView = text(of: controller)
-        #expect(controller.view.convert(bar.frame, to: textView).minY == textView.textContainerOrigin.y + metrics.lineHeight)
+        #expect(controller.view.convert(card.frame, to: textView).minY == textView.textContainerOrigin.y + metrics.lineHeight)
     }
 
     /// A diff that's built again in another font stays at the line it was at,
